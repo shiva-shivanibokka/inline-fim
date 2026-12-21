@@ -2,6 +2,7 @@ package dev.inlinefim
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -35,6 +36,11 @@ class FimContextTest {
         val text = (1..20_000).joinToString("\n") { "x = $it" }
         val ctx = buildContext(text, text.length / 2)
         // Whole-file context would be ~200k chars; the window must stay small.
+        // Deliberately the literal numbers, not the constants. This test asserts a
+        // contract -- "the window stays small" -- and asserting against the same
+        // constant the code reads would make it circular: raise the default to
+        // 200_000 and a constant-based assertion still passes while the window has
+        // quietly become the whole file. The literal is what makes this a test.
         assertTrue("prefix was ${ctx.prefix.length}", ctx.prefix.length <= 3000)
         assertTrue("suffix was ${ctx.suffix.length}", ctx.suffix.length <= 1000)
     }
@@ -99,5 +105,29 @@ class FimContextTest {
         cacheCompletion(ctx, "m", 4, CachedCompletion("a\nb", true))
 
         assertEquals(true, cachedCompletion(ctx, "m", 4)?.truncated)
+    }
+
+    @Test
+    fun `a custom window is honoured and still snaps to line boundaries`() {
+        val text = (1..20_000).joinToString("\n") { "x = $it" }
+        val ctx = buildContext(text, text.length / 2, prefixChars = 500, suffixChars = 100)
+
+        // The parameters, not the defaults. Without this the new code path that
+        // the provider actually uses was untested.
+        assertTrue("prefix was ${ctx.prefix.length}", ctx.prefix.length <= 500)
+        assertTrue("suffix was ${ctx.suffix.length}", ctx.suffix.length <= 100)
+
+        // Smaller window, same guarantee as the default one.
+        assertTrue(text.contains(ctx.prefix + ctx.suffix))
+        assertFalse("prefix should start at a line boundary", ctx.prefix.startsWith(" "))
+    }
+
+    @Test
+    fun `a zero-width window is legal and yields nothing, rather than crashing`() {
+        // 0 is reachable from the Settings UI, so it is a real input.
+        val text = "fun a() {\n    val x = 1\n}\n"
+        val ctx = buildContext(text, text.length / 2, prefixChars = 0, suffixChars = 0)
+        assertEquals("", ctx.prefix)
+        assertEquals("", ctx.suffix)
     }
 }

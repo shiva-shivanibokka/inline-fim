@@ -7,8 +7,11 @@ import com.intellij.codeInsight.inline.completion.InlineCompletionRequest
 import com.intellij.codeInsight.inline.completion.elements.InlineCompletionGrayTextElement
 import com.intellij.codeInsight.inline.completion.suggestion.InlineCompletionSingleSuggestion
 import com.intellij.codeInsight.inline.completion.suggestion.InlineCompletionSuggestion
+import com.intellij.notification.NotificationGroupManager
+import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.diagnostic.thisLogger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.takeWhile
 import kotlin.time.Duration
@@ -24,6 +27,33 @@ private class Decision(
     val caretIndent: Int,
     val language: String,
 )
+
+/**
+ * Says a failure out loud, but only when it is a different failure from the last
+ * one we mentioned.
+ *
+ * The de-duplication is the whole point. This runs on every keystroke, so a naive
+ * notification would fire a balloon per character typed while Ollama is down --
+ * which is how a plugin gets uninstalled rather than fixed. Keying on the message
+ * means "model not pulled" is said once, and says itself again only after the
+ * problem changes.
+ */
+private object FailureNotice {
+
+    private val lastReported = AtomicReference<String?>(null)
+
+    fun report(title: String, detail: String) {
+        val key = "$title|$detail"
+        if (lastReported.getAndSet(key) == key) return
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup("Inline FIM")
+            .createNotification(title, detail, NotificationType.WARNING)
+            .notify(null)   // application-level: the cause is the daemon, not a project
+    }
+
+    /** A success means the next failure is news again. */
+    fun clear() = lastReported.set(null)
+}
 
 /**
  * Extending [DebouncedInlineCompletionProvider] rather than writing a debouncer:
@@ -48,7 +78,7 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
         val decision = readAction {
             val text = request.document.immutableCharSequence
             Decision(
-                ctx = buildContext(text, caret),
+                ctx = buildContext(text, caret, settings.prefixChars, settings.suffixChars),
                 silence = textSilenceReason(text, caret, settings)
                     ?: psiSilenceReason(request.file, caret, settings),
                 caretIndent = caretIndent(text, caret),
@@ -127,12 +157,34 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
             // cancellation for everything upstream, and it is the single easiest
             // way to get coroutines wrong.
             throw e
+        } catch (e: OllamaHttpException) {
+            // Ollama is up and refused: nearly always a model that was never
+            // pulled. This one is worth saying, because the user cannot guess it
+            // and silence is indistinguishable from having nothing to suggest.
+            FailureNotice.report(
+                if (e.status == 404) "Inline FIM: model not found" else "Inline FIM: Ollama error ${e.status}",
+                if (e.status == 404) "${e.detail}\n\nRun:  ollama pull ${e.model}" else e.detail,
+            )
+            thisLogger().warn("inline-fim: ${e.message}")
+            return InlineCompletionSuggestion.Empty
         } catch (e: Exception) {
-            // Ollama down, model missing, connection refused. Stay quiet rather
-            // than firing an error balloon on every keystroke.
+            // Ollama not running, connection refused, timeout. The balloon is
+            // reported once per distinct cause; the warn below is NOT -- it still
+            // writes a line with a stack trace per failed request, which while
+            // Ollama is down is one per debounced keystroke. Only the user-facing
+            // noise was fixed, not the log noise.
+            FailureNotice.report(
+                "Inline FIM: cannot reach Ollama",
+                "${e.javaClass.simpleName}: ${e.message ?: "no detail"}\n\n" +
+                    "Check that Ollama is running:  ollama list",
+            )
             thisLogger().warn("inline-fim: completion failed", e)
             return InlineCompletionSuggestion.Empty
         }
+
+        // Got a completion, so whatever was wrong no longer is: let the next
+        // failure be reported afresh instead of being swallowed as a repeat.
+        FailureNotice.clear()
 
         val totalMs = (System.nanoTime() - started) / 1_000_000
         val raw = full.toString().trimEnd()

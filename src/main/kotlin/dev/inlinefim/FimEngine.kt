@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.job
 import kotlinx.coroutines.future.await
+import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -36,10 +37,18 @@ import java.util.Collections
 // budget. Both edges snap to line boundaries, because handing a model half an
 // identifier teaches it nothing except that the file is corrupt.
 //
-// These are starting values, not measured optima. Revisit with real latency data.
+// Starting values, not measured optima, and the two numbers with the most
+// leverage over both latency and quality. Defaults for a setting, so they can be
+// changed and felt without a rebuild.
+//
+// Note the limit honestly: bench/offline_eval.py and bench/latency.py each
+// hardcode their own copy of these two numbers, so a measured sweep still means
+// editing the Python as well. Three copies of one value is a drift waiting to
+// happen, and making the bench read them from the command line is the real
+// prerequisite for tuning this properly.
 
-private const val PREFIX_CHARS = 3000
-private const val SUFFIX_CHARS = 1000
+const val DEFAULT_PREFIX_CHARS = 3000
+const val DEFAULT_SUFFIX_CHARS = 1000
 
 /**
  * `data class` generates equals/hashCode/toString/copy from the constructor
@@ -48,9 +57,18 @@ private const val SUFFIX_CHARS = 1000
  */
 data class FimContext(val prefix: String, val suffix: String)
 
-fun buildContext(text: CharSequence, caret: Int): FimContext {
-    val start = snapForwardToLine(text, (caret - PREFIX_CHARS).coerceAtLeast(0)).coerceAtMost(caret)
-    val end = snapBackwardToLine(text, (caret + SUFFIX_CHARS).coerceAtMost(text.length)).coerceAtLeast(caret)
+/**
+ * Default arguments, so the existing tests and any caller that does not care keep
+ * working unchanged while the provider passes the user's configured values.
+ */
+fun buildContext(
+    text: CharSequence,
+    caret: Int,
+    prefixChars: Int = DEFAULT_PREFIX_CHARS,
+    suffixChars: Int = DEFAULT_SUFFIX_CHARS,
+): FimContext {
+    val start = snapForwardToLine(text, (caret - prefixChars).coerceAtLeast(0)).coerceAtMost(caret)
+    val end = snapBackwardToLine(text, (caret + suffixChars).coerceAtMost(text.length)).coerceAtLeast(caret)
     return FimContext(
         prefix = text.subSequence(start, caret).toString(),
         suffix = text.subSequence(caret, end).toString(),
@@ -155,6 +173,24 @@ const val DEFAULT_MODEL = "qwen2.5-coder:1.5b-base"
 const val OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 
 /**
+ * Ollama answered, and said no.
+ *
+ * This used to be a silent `return`, which meant the commonest first-run failure
+ * -- Ollama running but the model never pulled -- looked exactly like the plugin
+ * having nothing to suggest. No grey text, no message, nothing in the log that
+ * named the cause. The README grew a troubleshooting section to cover for it.
+ *
+ * Thrown rather than reported here on purpose: this file deliberately knows
+ * nothing about the IDE, so the UI decision belongs to the provider. That also
+ * keeps the engine testable against a plain HttpServer, with no platform running.
+ */
+class OllamaHttpException(
+    val status: Int,
+    val detail: String,
+    val model: String,
+) : RuntimeException("Ollama returned $status for model '$model': $detail")
+
+/**
  * `object` is a singleton -- Kotlin's built-in equivalent of a module-level
  * instance. One HttpClient for the whole plugin; building one per request would
  * leak a thread pool every keystroke.
@@ -164,11 +200,6 @@ object OllamaFim {
     private val http: HttpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(2))
         .build()
-
-    /** The last prompt actually sent, so it can be eyeballed without a debugger. */
-    @Volatile
-    var lastPrompt: String = ""
-        private set
 
     /**
      * Streams the completion, one chunk per token.
@@ -184,8 +215,6 @@ object OllamaFim {
         maxTokens: Int = 128,
         url: String = OLLAMA_URL,   // injectable so the cancellation test can point at a stub server
     ): Flow<String> = flow {
-        lastPrompt = prompt
-
         val options = JsonObject().apply {
             addProperty("temperature", 0.2)   // near-greedy; autocomplete wants the likely token, not a creative one
             addProperty("num_predict", maxTokens)
@@ -220,7 +249,37 @@ object OllamaFim {
         // The JDK's response InputStream is built for this instead: close() cancels
         // the subscription and pushes a sentinel so a blocked reader wakes up.
         val resp = http.sendAsync(req, HttpResponse.BodyHandlers.ofInputStream()).await()
-        if (resp.statusCode() != 200) return@flow
+        if (resp.statusCode() != 200) {
+            // Ollama puts a readable reason in an "error" field; a 404 here is
+            // almost always a model that was never pulled.
+            //
+            // A single read(), not readNBytes(2048): readNBytes bounds the size but
+            // not the TIME -- it blocks until it has all 2048 bytes or hits EOF, and
+            // the request timeout does not cover reading the body. A server that
+            // answers non-200 and then holds the connection open would park this
+            // thread indefinitely, with no cancellation path registered yet. One
+            // read returns whatever has arrived, which for an error body is all of
+            // it. Catching IOException rather than runCatching, so a
+            // CancellationException could never be swallowed here.
+            val raw = try {
+                resp.body().use { body ->
+                    val buf = ByteArray(2048)
+                    val n = body.read(buf)
+                    if (n <= 0) "" else String(buf, 0, n, Charsets.UTF_8)
+                }
+            } catch (e: IOException) {
+                ""
+            }
+
+            // Fall back to the raw text, not to a placeholder. A reverse proxy or
+            // the wrong port answering returns HTML, and "Bad Gateway" is far more
+            // use to whoever is reading the balloon than "no readable error body".
+            val detail = raw.trim().ifEmpty { "no readable error body" }.let { text ->
+                runCatching { JsonParser.parseString(text).asJsonObject.get("error").asString }
+                    .getOrDefault(text)
+            }
+            throw OllamaHttpException(resp.statusCode(), detail, model)
+        }
 
         val body = resp.body()
 

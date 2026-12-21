@@ -144,8 +144,11 @@ project opens to hide most of that.
 
 In likelihood order:
 
-- **Ollama is not running.** Step 3. This is the overwhelmingly common cause, and
-  it is invisible from the editor by design.
+- **Ollama is not running, or the model was never pulled.** Step 3. This is the
+  overwhelmingly common cause. The plugin now says so itself -- a balloon naming
+  the status and the `ollama pull` to run -- shown once per distinct cause rather
+  than once per keystroke. It used to be silent, which was indistinguishable from
+  having nothing to suggest.
 - **You are somewhere the plugin deliberately stays quiet** -- mid-word, inside a
   string or comment, or on a line that is already complete. Try pressing Enter
   for a fresh blank line inside a function body. The full list is
@@ -157,7 +160,8 @@ In likelihood order:
   reason, and a failed warm-up logs why.
 
 Settings live at **Settings → Tools → Inline FIM** -- model, token and line caps,
-debounce, and every silence rule as an individual toggle.
+the context window on each side of the caret, debounce, and every silence rule as
+an individual toggle.
 
 ### Platform: this was built and measured only on Windows
 
@@ -269,6 +273,9 @@ actually run.
 ### Context assembly
 
 **3000 characters of prefix, 1000 of suffix, both snapped to line boundaries.**
+Defaults rather than fixed values -- both are in Settings. The bench scripts hold
+their own copies of the same two numbers, so changing the setting does not change
+what the eval measures.
 
 Whole-file context spends the latency budget on prefill for tokens the model does
 not need. Current-line context strips the function signature and local variables
@@ -701,9 +708,13 @@ request before the previous one has finished tearing down; the telemetry needed
 is a request id and a start timestamp, which is a few lines.
 
 **Tune the context window and the line cap against the eval.** 3000/1000 and four
-lines are reasoned, not optimised. The harness to sweep them exists. Tuning them
-on a hunch is the mistake this project has otherwise avoided, and the eval is
-cheap enough to answer both properly.
+lines are reasoned, not optimised. The window is adjustable from Settings now, but
+that only helps a human feel the difference: `bench/offline_eval.py` and
+`bench/latency.py` each hardcode their own copy, so a real sweep means editing the
+Python too. Three copies of one number is its own problem. Giving the bench a
+`--prefix-chars` / `--suffix-chars` flag is the actual prerequisite, and it comes
+first. Tuning them on a hunch is the mistake this project has otherwise avoided,
+and the eval is cheap enough to answer both properly.
 
 **An uncontaminated eval corpus.** Repositories published after the model's
 training cutoff, so the Python number means what it appears to mean.

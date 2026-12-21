@@ -40,6 +40,15 @@ class FimSettings : PersistentStateComponent<FimSettings.State> {
         // ~420-character walls of code nobody asked for.
         var maxLines: Int = 4
 
+        // How much code goes to the model from each side of the caret. Asymmetric
+        // because code depends far more on what came before than what comes after.
+        // Adjustable because they are the two numbers with the most leverage over
+        // latency and quality, and the README's own "what is weak" says they were
+        // never tuned. Changing them here does NOT change what the bench scripts
+        // measure -- those hold their own copies.
+        var prefixChars: Int = DEFAULT_PREFIX_CHARS
+        var suffixChars: Int = DEFAULT_SUFFIX_CHARS
+
         var silenceMidWord: Boolean = true
         var silenceTrailingText: Boolean = true
         var silenceLineComplete: Boolean = true
@@ -87,6 +96,17 @@ class FimConfigurable : BoundConfigurable("Inline FIM") {
             row("Max lines per suggestion:") {
                 intTextField(1..50).bindIntText(state::maxLines).comment(
                     "A hard ceiling on how much is offered at once."
+                )
+            }
+            row("Context before caret (chars):") {
+                intTextField(0..20000).bindIntText(state::prefixChars).comment(
+                    "Larger means the model sees more of the file, and every request pays for " +
+                        "those tokens. 3000 is a starting value, not a measured optimum."
+                )
+            }
+            row("Context after caret (chars):") {
+                intTextField(0..20000).bindIntText(state::suffixChars).comment(
+                    "Deliberately smaller than the prefix. Both edges snap to whole lines."
                 )
             }
             row("Debounce (ms):") {

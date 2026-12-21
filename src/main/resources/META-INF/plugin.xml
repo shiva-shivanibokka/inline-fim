@@ -20,6 +20,12 @@
              first keystroke. Failure is silent and harmless. -->
         <postStartupActivity implementation="dev.inlinefim.FimWarmup"/>
 
+        <!-- Balloon, not sticky: the plugin failing is worth saying once, not
+             worth a banner the user has to dismiss while trying to work. -->
+        <notificationGroup
+            id="Inline FIM"
+            displayType="BALLOON"/>
+
         <applicationConfigurable
             parentId="tools"
             id="dev.inlinefim.settings"
