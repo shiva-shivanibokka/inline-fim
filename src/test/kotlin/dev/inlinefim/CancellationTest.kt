@@ -162,8 +162,16 @@ class CancellationTest {
                         out.flush()
                     }
                     Thread.sleep(stallMs)          // the queued-server stall
-                    out.write("""{"response":"late","done":true}""".toByteArray())
-                    out.write('\n'.code)
+                    // Written in a loop, not once: a single small write lands in
+                    // the socket buffer and raises nothing even when the peer has
+                    // gone. Detecting a closed connection takes repeated writes --
+                    // which is why the first test in this file, which streams in a
+                    // loop, sees it and this one did not.
+                    repeat(20) {
+                        out.write("""{"response":"late","done":false}""".toByteArray())
+                        out.write('\n'.code)
+                        out.flush()
+                    }
                 }
             } catch (e: IOException) {
                 closedEarly.set(true)
@@ -193,6 +201,22 @@ class CancellationTest {
                 "cancelling took ${cancelMs}ms, i.e. it waited for the stalled " +
                     "token instead of aborting the read",
                 cancelMs < stallMs / 5,
+            )
+
+            // The timing above proves the CLIENT returned promptly. It does not
+            // prove the socket closed, and "the client stopped reading while the
+            // request carried on at the server" is the exact failure this whole
+            // file exists to catch. The server only discovers the dead connection
+            // when it writes after its stall, so the server-side half of this test
+            // costs the rest of the stall to collect. Worth it once, here:
+            // `closedEarly` was declared and set but never asserted, which made
+            // this test look like server-side proof when it was timing alone.
+            val deadline = System.nanoTime() + (stallMs + 2_000) * 1_000_000
+            while (!closedEarly.get() && System.nanoTime() < deadline) delay(25)
+            assertTrue(
+                "the client returned promptly but the server never saw the " +
+                    "connection close, so the request was still live at Ollama",
+                closedEarly.get(),
             )
         } finally {
             server.stop(0)

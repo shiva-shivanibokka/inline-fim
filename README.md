@@ -709,9 +709,10 @@ is a request id and a start timestamp, which is a few lines.
 
 **Tune the context window and the line cap against the eval.** 3000/1000 and four
 lines are reasoned, not optimised. The window is adjustable from Settings now, but
-that only helps a human feel the difference: `bench/offline_eval.py` and
-`bench/latency.py` each hardcode their own copy, so a real sweep means editing the
-Python too. Three copies of one number is its own problem. Giving the bench a
+that only helps a human feel the difference: `bench/latency.py`,
+`bench/offline_eval.py` and `bench/throughput.py` each hardcode their own copy, so
+a real sweep means editing the Python too. Four copies of one number is its own
+problem. Giving the bench a
 `--prefix-chars` / `--suffix-chars` flag is the actual prerequisite, and it comes
 first. Tuning them on a hunch is the mistake this project has otherwise avoided,
 and the eval is cheap enough to answer both properly.
