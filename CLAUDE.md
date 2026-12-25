@@ -120,7 +120,13 @@ having executed zero tests. `clean` is not enough either -- it then reports
 and 81s both observed, depending on what compilation it can reuse. The tell is
 the duration, not the word SUCCESSFUL: 1 to 6 seconds means nothing ran. After
 editing code or a test, verify with `--rerun-tasks`, or the green you are reading
-means nothing. Incremental compilation can also leave stale test classes that fail with
+means nothing.
+
+A `PostToolUse` hook (`.claude/hooks/no-phantom-test-runs.py`) catches this. It
+does not forbid the cached run -- it fires when a command that asked for tests
+produced a run where the test task did no work, and says so, so the next
+sentence cannot be "tests pass". It enforces sequence, not judgement: it knows
+whether the check ran, never whether the code is right. Incremental compilation can also leave stale test classes that fail with
 `NoSuchMethodError` against code that is actually fine -- `clean` first when a
 failure makes no sense.
 
