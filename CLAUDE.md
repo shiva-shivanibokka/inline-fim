@@ -59,7 +59,7 @@ new place source text can now come to rest in.
 | `bench/` | Four Python scripts, measurement only -- not shipped, not on the plugin's classpath. Plus `bench/sessions/`: three committed `.jsonl` telemetry captures from 11 Sep 2026, which `accept_rate.py` reads. **Those files are where the README's real-use numbers come from** -- re-deriving one means reading them, not re-running Ollama. They are also the standing evidence for Rule 2: shapes and timings, no source text |
 | `.github/workflows/build.yml` | Tests, configuration check, packaging |
 
-## Three things not to tidy up
+## Things not to tidy up
 
 - **`OLLAMA_URL` is `127.0.0.1`, not `localhost`.** Not a style choice.
   `localhost` resolved to IPv6 while Ollama listened on IPv4, and every call paid
@@ -70,6 +70,12 @@ new place source text can now come to rest in.
 - **`<|cursor|>` belongs in `STOP_TOKENS`.** The offline eval caught it appearing
   raw in completions -- in every build up to that point. Reading the code would
   never have found it.
+- **The provider snapshots the settings; do not simplify it back.**
+  `FimSettings.get()` returns the live object the Settings UI writes into, and the
+  provider reads some fields twice per request -- `silenceEchoOfSuffix` decides the
+  echo branch and then forms part of the cache key. Pressing Apply between those
+  two reads stores an empty entry under a key saying the rule is off, which is the
+  cache bug arriving by another route. `FimSettings.get().snapshot()` is load-bearing.
 - **Nothing in the build pins the JDK, and that is not an oversight to fix.**
   There is no `jvmToolchain(21)`; Gradle uses whatever JDK invokes it, and a wrong
   one fails as a Kotlin or platform compile error that never mentions Java

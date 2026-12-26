@@ -72,7 +72,10 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
         FimSettings.get().debounceMs.milliseconds
 
     override suspend fun getSuggestionDebounced(request: InlineCompletionRequest): InlineCompletionSuggestion {
-        val settings = FimSettings.get()
+        // A snapshot, not the live object. Every settings read below this line is
+        // then consistent for the whole request, however the user edits Settings
+        // while it is in flight.
+        val settings = FimSettings.get().snapshot()
         val caret = request.endOffset
 
         val decision = readAction {

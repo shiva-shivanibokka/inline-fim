@@ -57,6 +57,39 @@ class FimSettings : PersistentStateComponent<FimSettings.State> {
         var silenceEchoOfSuffix: Boolean = true
 
         var telemetryEnabled: Boolean = true
+
+        /**
+         * A copy, to be taken once at the start of a request.
+         *
+         * `FimSettings.get()` returns the LIVE instance: the Settings UI binds its
+         * widgets directly onto these properties, so pressing Apply mutates the
+         * object that an in-flight request is reading. The provider reads several
+         * of these fields more than once per request -- `silenceEchoOfSuffix` is
+         * read to decide the echo branch and read again to build the cache key --
+         * and a change landing between those two reads stores an empty entry under
+         * a key that says the rule is off. That is exactly the bug the cache key
+         * was widened to fix, arriving by a different route.
+         *
+         * Hand-written rather than a `data class` copy() because the platform
+         * serialises this by reflection, which needs a no-arg constructor and
+         * settable fields. `SettingsSnapshotTest` compares every declared field
+         * reflectively, so adding one and forgetting it here fails the build.
+         */
+        fun snapshot(): State = State().also {
+            it.model = model
+            it.debounceMs = debounceMs
+            it.maxTokens = maxTokens
+            it.maxLines = maxLines
+            it.prefixChars = prefixChars
+            it.suffixChars = suffixChars
+            it.silenceMidWord = silenceMidWord
+            it.silenceTrailingText = silenceTrailingText
+            it.silenceLineComplete = silenceLineComplete
+            it.silenceInComments = silenceInComments
+            it.silenceInStrings = silenceInStrings
+            it.silenceEchoOfSuffix = silenceEchoOfSuffix
+            it.telemetryEnabled = telemetryEnabled
+        }
     }
 
     private var state = State()
