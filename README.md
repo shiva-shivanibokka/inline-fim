@@ -114,7 +114,7 @@ git clone https://github.com/shiva-shivanibokka/inline-fim
 cd inline-fim
 
 ./gradlew runIde        # sandbox IDE with the plugin loaded
-./gradlew test          # 27 tests, no Ollama needed, no network
+./gradlew test          # 33 tests, no Ollama needed, no network
 ./gradlew buildPlugin   # -> build/distributions/inline-fim-0.1.0.zip
 ```
 
@@ -642,7 +642,7 @@ distinction yet.
 
 ## Tests
 
-27, all runnable offline without Ollama.
+33, all runnable offline without Ollama.
 
 Two of them are about cancellation, and the history of those two is the most
 useful thing in this section.
@@ -678,14 +678,22 @@ simply broken.
 The lesson I would keep: a test that cannot fail is not a weak test, it is
 decoration, and both of these looked completely reasonable while proving nothing.
 
-**Three of the 27 came from a read-through rather than a failure.** The
+**Three of them came from a read-through rather than a failure.** The
 completion cache was keyed on the context alone, so changing the model or the
 line cap in Settings kept serving the previous setting's answers until the entry
 aged out -- which presents as the setting being ignored, not as a cache bug.
 A cache hit also reported `truncated = false` unconditionally, quietly
 understating the line-cap rate that this README draws conclusions from. Both are
-fixed, keyed now on context plus model plus cap, and mutation-verified the same
-way: collapse the key back and two of the three go red.
+fixed, keyed now on context plus model, the line cap, the token cap and the
+echo-rule toggle. The last two were added in December, after the same bug turned
+up twice more: every setting that can change what is stored or shown has to be in
+the key, and there is now a test per setting.
+
+Mutation-verified, and the first attempt failed that check. Asserting only that a
+changed setting *misses* passes against a cache that never hits at all -- a
+deliberately broken `cachedCompletion` returning null whenever either new setting
+was off its default kept the whole suite green. Each cache test now asserts both
+halves: the key distinguishes, and it still matches.
 
 ---
 

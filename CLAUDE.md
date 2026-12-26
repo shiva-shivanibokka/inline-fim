@@ -23,7 +23,7 @@ part-way, and fails if the server got to finish. Know what it covers:
 - **`FimEngine.stream` only.** Nothing in `src/test/` touches
   `InlineFimProvider`. Its `catch` chain and its `takeWhile` are not exercised by
   any test, so letting `catch (e: Exception)` swallow a `CancellationException`
-  in the provider leaves all 31 tests green while Rule 1 is broken. That half is
+  in the provider leaves all 33 tests green while Rule 1 is broken. That half is
   a review-time check, like Rule 2.
 - **Two of the three watch the server; know which is which.** The first asserts
   the server never finished streaming. The third asserts both that cancelling
@@ -55,7 +55,7 @@ new place source text can now come to rest in.
 | Path | What is in it |
 | --- | --- |
 | `src/main/kotlin/dev/inlinefim/` | Six files. `FimEngine` (prompt, HTTP, cache), `InlineFimProvider` (platform entry point), `Silence` (when to say nothing), `FimSettings` (state and UI), `Telemetry`, `FimWarmup` |
-| `src/test/kotlin/dev/inlinefim/` | 31 tests, all offline. Five of them run against a stub `HttpServer` on an ephemeral port; the other 26 are pure unit tests |
+| `src/test/kotlin/dev/inlinefim/` | 33 tests, all offline. Five of them run against a stub `HttpServer` on an ephemeral port; the other 28 are pure unit tests |
 | `bench/` | Four Python scripts, measurement only -- not shipped, not on the plugin's classpath. Plus `bench/sessions/`: three committed `.jsonl` telemetry captures from 11 Sep 2026, which `accept_rate.py` reads. **Those files are where the README's real-use numbers come from** -- re-deriving one means reading them, not re-running Ollama. They are also the standing evidence for Rule 2: shapes and timings, no source text |
 | `.github/workflows/build.yml` | Tests, configuration check, packaging |
 

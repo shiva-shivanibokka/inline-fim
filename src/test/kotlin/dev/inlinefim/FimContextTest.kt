@@ -99,6 +99,10 @@ class FimContextTest {
         cacheCompletion(ctx, "model-a", 4, 128, true, CachedCompletion("a\nb\nc\nd", true))
 
         assertNull("a different line cap must miss", cachedCompletion(ctx, "model-a", 2, 128, true))
+
+        // And it must still HIT at the cap it was stored under. Without this the
+        // test passes against a cache that never hits anything.
+        assertEquals("a\nb\nc\nd", cachedCompletion(ctx, "model-a", 4, 128, true)?.text)
     }
 
     @Test
@@ -123,6 +127,14 @@ class FimContextTest {
         cacheCompletion(ctx, "m", 4, 128, true, CachedCompletion("return 1", false))
 
         assertNull("a different token cap must miss", cachedCompletion(ctx, "m", 4, 512, true))
+
+        // The other half: a completion stored at the NEW cap must come back. A
+        // cache that answers null whenever maxTokens != 128 would satisfy the
+        // miss assertion above and silently stop caching for any user who
+        // changes this setting -- every keystroke re-querying Ollama, which is
+        // the regression the cache exists to prevent.
+        cacheCompletion(ctx, "m", 4, 512, true, CachedCompletion("return 2", false))
+        assertEquals("return 2", cachedCompletion(ctx, "m", 4, 512, true)?.text)
     }
 
     @Test
@@ -140,6 +152,12 @@ class FimContextTest {
             "with the rule off, the suppression cached while it was on must miss",
             cachedCompletion(ctx, "m", 4, 128, false),
         )
+
+        // And with the rule off, the cache must still work. Returning null for
+        // every lookup where the toggle is off would pass the assertion above
+        // while disabling caching entirely for anyone who unticks the box.
+        cacheCompletion(ctx, "m", 4, 128, false, CachedCompletion("return 3", false))
+        assertEquals("return 3", cachedCompletion(ctx, "m", 4, 128, false)?.text)
     }
 
     @Test
