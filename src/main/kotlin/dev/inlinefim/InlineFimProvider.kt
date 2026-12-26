@@ -95,7 +95,13 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
 
         val ctx = decision.ctx
 
-        cachedCompletion(ctx, settings.model, settings.maxLines)?.let { cached ->
+        cachedCompletion(
+            ctx,
+            settings.model,
+            settings.maxLines,
+            settings.maxTokens,
+            settings.silenceEchoOfSuffix,
+        )?.let { cached ->
             if (cached.text.isBlank()) return InlineCompletionSuggestion.Empty
             Telemetry.suggestionShown(
                 SuggestionRecord(
@@ -194,12 +200,26 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
         // The model can see the suffix, and sometimes decides the likeliest
         // continuation IS the suffix. Accepting that gives you the line twice.
         if (settings.silenceEchoOfSuffix && isEchoOfSuffix(trimmed, ctx.suffix)) {
-            cacheCompletion(ctx, settings.model, settings.maxLines, CachedCompletion("", false))
+            cacheCompletion(
+                ctx,
+                settings.model,
+                settings.maxLines,
+                settings.maxTokens,
+                settings.silenceEchoOfSuffix,
+                CachedCompletion("", false),
+            )
             Telemetry.silent(SilenceReason.ECHO_OF_SUFFIX, decision.language)
             return InlineCompletionSuggestion.Empty
         }
 
-        cacheCompletion(ctx, settings.model, settings.maxLines, CachedCompletion(trimmed, truncated))
+        cacheCompletion(
+            ctx,
+            settings.model,
+            settings.maxLines,
+            settings.maxTokens,
+            settings.silenceEchoOfSuffix,
+            CachedCompletion(trimmed, truncated),
+        )
         if (trimmed.isBlank()) return InlineCompletionSuggestion.Empty
 
         thisLogger().info(

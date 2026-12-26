@@ -134,8 +134,29 @@ private const val CACHE_ENTRIES = 256
  * the right answer for the same caret position changes. Keying on context alone
  * meant changing either in Settings kept serving the old model's suggestions
  * until the entry aged out, which looks exactly like the setting not working.
+ *
+ * The invariant, stated once so the next person adding a setting can check it:
+ * **every setting that can change what gets stored or shown belongs in this key.**
+ * Two were missing for months, and both presented as the setting being ignored:
+ *
+ * - `maxTokens` bounds generation, so raising it should allow a longer
+ *   suggestion. The old short one was served instead, byte for byte.
+ * - `silenceEchoOfSuffix` makes the provider store an EMPTY entry when it
+ *   suppresses an echo. With the toggle outside the key, turning it off kept
+ *   returning that empty -- so the rule stayed in force after being switched
+ *   off, until the entry aged out or the IDE restarted.
+ *
+ * `prefixChars` and `suffixChars` are deliberately absent: they change `ctx`
+ * itself, which is already here. Where they do not change it -- a file shorter
+ * than the window -- the context is genuinely identical and a hit is correct.
  */
-private data class CacheKey(val ctx: FimContext, val model: String, val maxLines: Int)
+private data class CacheKey(
+    val ctx: FimContext,
+    val model: String,
+    val maxLines: Int,
+    val maxTokens: Int,
+    val silenceEchoOfSuffix: Boolean,
+)
 
 /**
  * The trimmed text, plus whether trimming actually cut anything. The flag has to
@@ -152,11 +173,23 @@ private val cache: MutableMap<CacheKey, CachedCompletion> = Collections.synchron
     }
 )
 
-fun cachedCompletion(ctx: FimContext, model: String, maxLines: Int): CachedCompletion? =
-    cache[CacheKey(ctx, model, maxLines)]
+fun cachedCompletion(
+    ctx: FimContext,
+    model: String,
+    maxLines: Int,
+    maxTokens: Int,
+    silenceEchoOfSuffix: Boolean,
+): CachedCompletion? = cache[CacheKey(ctx, model, maxLines, maxTokens, silenceEchoOfSuffix)]
 
-fun cacheCompletion(ctx: FimContext, model: String, maxLines: Int, completion: CachedCompletion) {
-    cache[CacheKey(ctx, model, maxLines)] = completion
+fun cacheCompletion(
+    ctx: FimContext,
+    model: String,
+    maxLines: Int,
+    maxTokens: Int,
+    silenceEchoOfSuffix: Boolean,
+    completion: CachedCompletion,
+) {
+    cache[CacheKey(ctx, model, maxLines, maxTokens, silenceEchoOfSuffix)] = completion
 }
 
 /** Test seam: the LRU is process-wide, so tests must be able to start from empty. */

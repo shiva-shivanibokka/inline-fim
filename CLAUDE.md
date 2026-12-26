@@ -157,9 +157,12 @@ laptop with one user, who is also the author. The four-line suggestion cap and
 the context window sizes are reasoned, not optimised. Say which is which. Do not
 turn a reasoned default into a measured one by describing it confidently.
 
-Known and unfixed: `maxTokens` and `silenceEchoOfSuffix` both change what the
-model produces but are not in the completion cache key, so changing either can
-appear to do nothing until the cache ages out.
+The completion cache key must contain every setting that can change what is
+stored or shown. `maxTokens` and `silenceEchoOfSuffix` were missing from it for
+months; both presented as the setting being ignored. There is now a test per
+setting in `FimContextTest`'s cache section. **Add a setting that affects the
+output, add a test there** -- the comment on `CacheKey` was confidently wrong
+precisely because it reasoned about the key instead of testing it.
 
 ## How we work on this
 

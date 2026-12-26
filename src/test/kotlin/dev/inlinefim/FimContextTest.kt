@@ -75,24 +75,30 @@ class FimContextTest {
     // notice: keying on context alone serves the old model's completions after
     // you change the model in Settings, which looks like the setting being
     // ignored rather than like a cache bug.
+    //
+    // The invariant: every setting that can change what is stored or shown must
+    // be in the key. There is a test below per setting, because two of them were
+    // missing for months and the comment on CacheKey confidently listed only the
+    // ones that were already there. A setting added without a test here is a
+    // setting nobody will notice is missing.
 
     @Test
     fun `changing the model does not serve the previous model's completion`() {
         clearCompletionCache()
         val ctx = FimContext("def f():\n    ", "\n")
-        cacheCompletion(ctx, "model-a", 4, CachedCompletion("return 1", false))
+        cacheCompletion(ctx, "model-a", 4, 128, true, CachedCompletion("return 1", false))
 
-        assertEquals("return 1", cachedCompletion(ctx, "model-a", 4)?.text)
-        assertNull("a different model must miss", cachedCompletion(ctx, "model-b", 4))
+        assertEquals("return 1", cachedCompletion(ctx, "model-a", 4, 128, true)?.text)
+        assertNull("a different model must miss", cachedCompletion(ctx, "model-b", 4, 128, true))
     }
 
     @Test
     fun `changing the line cap does not serve the previous cap's completion`() {
         clearCompletionCache()
         val ctx = FimContext("def f():\n    ", "\n")
-        cacheCompletion(ctx, "model-a", 4, CachedCompletion("a\nb\nc\nd", true))
+        cacheCompletion(ctx, "model-a", 4, 128, true, CachedCompletion("a\nb\nc\nd", true))
 
-        assertNull("a different line cap must miss", cachedCompletion(ctx, "model-a", 2))
+        assertNull("a different line cap must miss", cachedCompletion(ctx, "model-a", 2, 128, true))
     }
 
     @Test
@@ -102,9 +108,38 @@ class FimContextTest {
         // silently understate it.
         clearCompletionCache()
         val ctx = FimContext("x", "y")
-        cacheCompletion(ctx, "m", 4, CachedCompletion("a\nb", true))
+        cacheCompletion(ctx, "m", 4, 128, true, CachedCompletion("a\nb", true))
 
-        assertEquals(true, cachedCompletion(ctx, "m", 4)?.truncated)
+        assertEquals(true, cachedCompletion(ctx, "m", 4, 128, true)?.truncated)
+    }
+
+    @Test
+    fun `changing the token cap does not serve the previous cap's completion`() {
+        // Raising this allows a longer suggestion. Before it was in the key, the
+        // old short completion came back byte for byte, which reads as the
+        // setting doing nothing.
+        clearCompletionCache()
+        val ctx = FimContext("def f():\n    ", "\n")
+        cacheCompletion(ctx, "m", 4, 128, true, CachedCompletion("return 1", false))
+
+        assertNull("a different token cap must miss", cachedCompletion(ctx, "m", 4, 512, true))
+    }
+
+    @Test
+    fun `turning the echo rule off does not keep serving its suppression`() {
+        // The sharper half of the same bug. When the echo rule fires, the provider
+        // stores an EMPTY entry so the position is not re-queried. With the toggle
+        // outside the key, switching the rule OFF kept returning that empty -- so
+        // the rule stayed in force after being turned off, until the entry aged
+        // out or the IDE restarted. The user sees a setting that does nothing.
+        clearCompletionCache()
+        val ctx = FimContext("def f():\n    ", "\n")
+        cacheCompletion(ctx, "m", 4, 128, true, CachedCompletion("", false))
+
+        assertNull(
+            "with the rule off, the suppression cached while it was on must miss",
+            cachedCompletion(ctx, "m", 4, 128, false),
+        )
     }
 
     @Test
