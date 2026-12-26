@@ -1,6 +1,7 @@
 package dev.inlinefim
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -182,5 +183,61 @@ class FimContextTest {
         val ctx = buildContext(text, text.length / 2, prefixChars = 0, suffixChars = 0)
         assertEquals("", ctx.prefix)
         assertEquals("", ctx.suffix)
+    }
+
+    @Test
+    fun `a caret deeper than the window keeps a partial line, not nothing`() {
+        // The column exceeds prefixChars, so snapping forward to a line boundary
+        // would land past the caret. It used to clamp to the caret and hand the
+        // model an empty prefix -- no context at all, rather than less of it.
+        val text = "fun a() {\n" + " ".repeat(40) + "val x = compute()\n}\n"
+        val caret = text.indexOf("compute()") + "compute(".length
+
+        val ctx = buildContext(text, caret, prefixChars = 6, suffixChars = 200)
+
+        assertEquals("a partial line, not an empty prefix", 6, ctx.prefix.length)
+        assertTrue("the prefix must be real text", ctx.prefix.isNotBlank())
+        assertTrue(text.contains(ctx.prefix + ctx.suffix))
+    }
+
+    @Test
+    fun `a line longer than the suffix window keeps a partial line, not nothing`() {
+        // The mirror of the case above, and the easier one to hit in real code:
+        // the caret sits on a long line, so snapping the end back to a line
+        // boundary lands before the caret. The suffix used to come back empty,
+        // which costs the model the one thing FIM is for -- what comes after.
+        // The leading line matters, and its absence is why the first version of
+        // this test was decoration: snapBackwardToLine returns its input unchanged
+        // when there is no newline before it, so with no preceding line the
+        // collapse never triggered and the test passed against the old code too.
+        // Found by reverting the fix and watching this test stay green.
+        val text = "val a = 1\n" + "x = [" + (1..400).joinToString(", ") { "$it" } + "]\n"
+        val caret = text.indexOf("x = [") + "x = [".length
+
+        val ctx = buildContext(text, caret, prefixChars = 200, suffixChars = 50)
+
+        assertEquals("a partial line, not an empty suffix", 50, ctx.suffix.length)
+        assertTrue(text.contains(ctx.prefix + ctx.suffix))
+    }
+
+    @Test
+    fun `carets with different preceding text no longer collapse to one context`() {
+        // Why the collapse mattered beyond completion quality: an empty window is
+        // identical everywhere, so one cache entry was served for carets whose
+        // preceding code was completely different.
+        //
+        // Note what is NOT claimed here. With a four-character window, two carets
+        // that really are both preceded by "val " SHOULD share an entry -- same
+        // prompt, same answer, a correct hit. The bug was sharing one entry while
+        // the preceding text differed. So the two fixtures differ in those four
+        // characters, and the first draft of this test, which did not, failed.
+        val a = "fun a() {\n" + " ".repeat(40) + "val x = 1\n}\n"
+        val b = "fun b() {\nvar y = 2\n}\n"
+        val ctxA = buildContext(a, a.indexOf("val x = 1") + 4, prefixChars = 4, suffixChars = 0)
+        val ctxB = buildContext(b, b.indexOf("var y = 2") + 4, prefixChars = 4, suffixChars = 0)
+
+        assertEquals("val ", ctxA.prefix)
+        assertEquals("var ", ctxB.prefix)
+        assertNotEquals("different preceding text must not share a context", ctxA, ctxB)
     }
 }

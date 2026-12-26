@@ -272,7 +272,8 @@ actually run.
 
 ### Context assembly
 
-**3000 characters of prefix, 1000 of suffix, both snapped to line boundaries.**
+**3000 characters of prefix, 1000 of suffix, both snapped to line boundaries --
+except where snapping would cross the caret.**
 Defaults rather than fixed values -- both are in Settings. The bench scripts hold
 their own copies of the same two numbers, so changing the setting does not change
 what the eval measures.
@@ -287,6 +288,16 @@ stop*, which is why the example above doesn't re-emit `return -1`.
 
 Line snapping matters because handing a model half an identifier teaches it
 nothing except that the file is corrupt.
+
+It has one exception, and the exception was a bug first. Both edges used to clamp
+to the caret, so when the caret's column exceeded the prefix window -- or when the
+caret sat on a line longer than the suffix window -- the snap landed on the wrong
+side of the caret and that side of the context collapsed to **empty**. The model
+got no context at all rather than less of it, and because an empty window looks
+identical everywhere, one cache entry was served for carets whose surrounding code
+had nothing in common. Snapping now stops at the caret and keeps a partial line.
+Half an identifier is poor input; nothing at all is worse, and FIM handles a
+prefix that starts mid-token by design.
 
 Measured cost: prefill for 855 tokens is **91ms**, so this window is nearly free
 on a GPU. On a CPU-only machine prefill would dominate and this decision would

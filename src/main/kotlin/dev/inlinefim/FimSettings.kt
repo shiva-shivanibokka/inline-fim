@@ -139,7 +139,9 @@ class FimConfigurable : BoundConfigurable("Inline FIM") {
             }
             row("Context after caret (chars):") {
                 intTextField(0..20000).bindIntText(state::suffixChars).comment(
-                    "Deliberately smaller than the prefix. Both edges snap to whole lines."
+                    "Deliberately smaller than the prefix. Both edges snap to whole lines, " +
+                        "except where that would reach past the caret -- then a partial " +
+                        "line is kept, because no context at all is worse."
                 )
             }
             row("Debounce (ms):") {

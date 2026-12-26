@@ -67,8 +67,30 @@ fun buildContext(
     prefixChars: Int = DEFAULT_PREFIX_CHARS,
     suffixChars: Int = DEFAULT_SUFFIX_CHARS,
 ): FimContext {
-    val start = snapForwardToLine(text, (caret - prefixChars).coerceAtLeast(0)).coerceAtMost(caret)
-    val end = snapBackwardToLine(text, (caret + suffixChars).coerceAtMost(text.length)).coerceAtLeast(caret)
+    // Snap to whole lines, but never past the caret. Both edges used to clamp with
+    // coerceAtMost/coerceAtLeast, which silently collapsed the window to EMPTY in
+    // two reachable cases:
+    //
+    //   prefix: the caret's column is greater than prefixChars, so the next
+    //           newline at or after (caret - prefixChars) lies beyond the caret.
+    //   suffix: the caret sits on a line longer than suffixChars, so the last
+    //           newline at or before (caret + suffixChars) lies before the caret.
+    //
+    // Either way the model got no context at all on that side rather than less of
+    // it, which is both worse completions and, because the resulting FimContext is
+    // ("", "") or similar, a context that is identical across unrelated carets and
+    // files -- so one cache entry gets served everywhere.
+    //
+    // A partial line beats nothing: FIM models handle a prefix that begins
+    // mid-token perfectly well, which is the whole point of the format. So when
+    // snapping would cross the caret, keep the raw bound.
+    val rawStart = (caret - prefixChars).coerceAtLeast(0)
+    val snappedStart = snapForwardToLine(text, rawStart)
+    val start = if (snappedStart > caret) rawStart else snappedStart
+
+    val rawEnd = (caret + suffixChars).coerceAtMost(text.length)
+    val snappedEnd = snapBackwardToLine(text, rawEnd)
+    val end = if (snappedEnd < caret) rawEnd else snappedEnd
     return FimContext(
         prefix = text.subSequence(start, caret).toString(),
         suffix = text.subSequence(caret, end).toString(),
