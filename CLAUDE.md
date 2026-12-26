@@ -58,6 +58,7 @@ new place source text can now come to rest in.
 | `src/test/kotlin/dev/inlinefim/` | 33 tests, all offline. Five of them run against a stub `HttpServer` on an ephemeral port; the other 28 are pure unit tests |
 | `bench/` | Four Python scripts, measurement only -- not shipped, not on the plugin's classpath. Plus `bench/sessions/`: three committed `.jsonl` telemetry captures from 11 Sep 2026, which `accept_rate.py` reads. **Those files are where the README's real-use numbers come from** -- re-deriving one means reading them, not re-running Ollama. They are also the standing evidence for Rule 2: shapes and timings, no source text |
 | `.github/workflows/build.yml` | Tests, configuration check, packaging |
+| `.claude/` | `skills/measure-it` (which benchmark answers which question, and how to read it), `skills/add-a-silence-rule` (the seven places a rule touches), and the hook below |
 
 ## Things not to tidy up
 
