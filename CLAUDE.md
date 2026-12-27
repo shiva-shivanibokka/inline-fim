@@ -23,7 +23,7 @@ part-way, and fails if the server got to finish. Know what it covers:
 - **`FimEngine.stream` only.** Nothing in `src/test/` touches
   `InlineFimProvider`. Its `catch` chain and its `takeWhile` are not exercised by
   any test, so letting `catch (e: Exception)` swallow a `CancellationException`
-  in the provider leaves all 33 tests green while Rule 1 is broken. That half is
+  in the provider leaves all 39 tests green while Rule 1 is broken. That half is
   a review-time check, like Rule 2.
 - **Two of the three watch the server; know which is which.** The first asserts
   the server never finished streaming. The third asserts both that cancelling
@@ -55,10 +55,10 @@ new place source text can now come to rest in.
 | Path | What is in it |
 | --- | --- |
 | `src/main/kotlin/dev/inlinefim/` | Six files. `FimEngine` (prompt, HTTP, cache), `InlineFimProvider` (platform entry point), `Silence` (when to say nothing), `FimSettings` (state and UI), `Telemetry`, `FimWarmup` |
-| `src/test/kotlin/dev/inlinefim/` | 33 tests, all offline. Five of them run against a stub `HttpServer` on an ephemeral port; the other 28 are pure unit tests |
+| `src/test/kotlin/dev/inlinefim/` | 39 tests, all offline. Five of them run against a stub `HttpServer` on an ephemeral port; the other 34 are pure unit tests |
 | `bench/` | Four Python scripts, measurement only -- not shipped, not on the plugin's classpath. Plus `bench/sessions/`: three committed `.jsonl` telemetry captures from 11 Sep 2026, which `accept_rate.py` reads. **Those files are where the README's real-use numbers come from** -- re-deriving one means reading them, not re-running Ollama. They are also the standing evidence for Rule 2: shapes and timings, no source text |
 | `.github/workflows/build.yml` | Tests, configuration check, packaging |
-| `.claude/` | `skills/measure-it` (which benchmark answers which question, and how to read it), `skills/add-a-silence-rule` (the seven places a rule touches), and the hook below |
+| `.claude/` | `skills/measure-it` (which benchmark answers which question, and how to read it), `skills/add-a-silence-rule` (the seven places a rule touches), `agents/mutation-check` and `agents/doc-drift` (below), `settings.json` wiring the hook up, and the hook itself |
 
 ## Things not to tidy up
 
@@ -180,6 +180,30 @@ precisely because it reasoned about the key instead of testing it.
   been wrong: five places once agreed with each other and none agreed with the
   code. Two documents agreeing proves nothing.
 - A comment is a claim. Check it like one.
+
+Two of that review's passes are mechanical enough to delegate, and both exist
+because the same mistake kept getting through:
+
+- **`mutation-check`** -- break the code a new test covers and confirm the test
+  notices. Four tests in this repo could not fail, and three of them were written
+  by a session that believed they were the durable part of the work.
+- **`doc-drift`** -- read the prose against the code. Every behaviour fix here has
+  falsified a line of documentation. Every one. Twice it shipped that way, and
+  once the README argued against the change sitting next to it.
+
+They report; they do not fix. Sometimes the prose is right and the code is wrong.
+
+## One fix the tests cannot reach
+
+`CachedCompletion` carries the reason a blank entry is blank, so that serving it
+from cache replays the telemetry the live path would have recorded. The cache
+round trip is tested. **The provider's use of it is not, and cannot be**: nothing
+in `src/test/` reaches `InlineFimProvider` at all, so dropping the reason at the
+call site produces a clean green build. Verified by doing exactly that.
+
+Same category as Rule 2 above: real, deliberate, and resting on review rather
+than on a test. If a provider test harness ever appears, this is the first thing
+to point it at.
 
 ## Git
 

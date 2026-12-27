@@ -114,7 +114,7 @@ git clone https://github.com/shiva-shivanibokka/inline-fim
 cd inline-fim
 
 ./gradlew runIde        # sandbox IDE with the plugin loaded
-./gradlew test          # 33 tests, no Ollama needed, no network
+./gradlew test          # 39 tests, no Ollama needed, no network
 ./gradlew buildPlugin   # -> build/distributions/inline-fim-0.1.0.zip
 ```
 
@@ -241,7 +241,7 @@ IntelliJ InlineCompletionProvider          (the platform calls us)
   └─ telemetry                             one JSON record per suggestion
 ```
 
-Six source files, 939 lines including the commentary, plus 435 lines of tests
+Six source files, 1213 lines including the commentary, plus 768 lines of tests
 and 671 lines of measurement harness.
 
 **No third-party runtime dependencies.** `HttpClient` is JDK 21; Gson and
@@ -274,7 +274,8 @@ actually run.
 
 **3000 characters of prefix, 1000 of suffix, both snapped to line boundaries --
 except where snapping would cross the caret.**
-Defaults rather than fixed values -- both are in Settings. The bench scripts hold
+Defaults rather than fixed values -- both are in Settings. Three of the four
+bench scripts hold
 their own copies of the same two numbers, so changing the setting does not change
 what the eval measures.
 
@@ -547,7 +548,8 @@ A tool that suggests constantly gets switched off. Silence is a feature.
 | echoes what follows | suggesting `return -1` when `return -1` is already below |
 | line budget | hard cap, plus stopping where the model dedents out of your block |
 
-Each is individually switchable in Settings.
+The first six are individually switchable in Settings. The line budget is a
+number rather than a switch, and the dedent rule has no toggle at all.
 
 Two of these are less obvious than they look:
 
@@ -653,9 +655,9 @@ distinction yet.
 
 ## Tests
 
-33, all runnable offline without Ollama.
+39, all runnable offline without Ollama.
 
-Two of them are about cancellation, and the history of those two is the most
+Three of them are about cancellation, and the history of those three is the most
 useful thing in this section.
 
 **The first version was worthless.** Cancellation is easy to claim and easy to
@@ -689,7 +691,7 @@ simply broken.
 The lesson I would keep: a test that cannot fail is not a weak test, it is
 decoration, and both of these looked completely reasonable while proving nothing.
 
-**Three of them came from a read-through rather than a failure.** The
+**Four of them came from a read-through rather than a failure.** The
 completion cache was keyed on the context alone, so changing the model or the
 line cap in Settings kept serving the previous setting's answers until the entry
 aged out -- which presents as the setting being ignored, not as a cache bug.
@@ -698,7 +700,10 @@ understating the line-cap rate that this README draws conclusions from. Both are
 fixed, keyed now on context plus model, the line cap, the token cap and the
 echo-rule toggle. The last two were added in December, after the same bug turned
 up twice more: every setting that can change what is stored or shown has to be in
-the key, and there is now a test per setting.
+the key, and there is now a test per setting. A sixth followed from a behaviour
+change rather than a read-through: a blank entry now records why it is blank, so
+that serving it from cache replays the telemetry the live path would have
+recorded.
 
 Mutation-verified, and the first attempt failed that check. Asserting only that a
 changed setting *misses* passes against a cache that never hits at all -- a

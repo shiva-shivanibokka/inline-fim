@@ -240,4 +240,28 @@ class FimContextTest {
         assertEquals("var ", ctxB.prefix)
         assertNotEquals("different preceding text must not share a context", ctxA, ctxB)
     }
+
+    @Test
+    fun `a blank cache entry carries why it is blank`() {
+        // A blank entry is ambiguous on its own: the echo rule stores one on
+        // purpose, an empty model response stores one by accident. Telemetry has
+        // to tell them apart, or serving from cache either undercounts the echo
+        // rule or overcounts it, and the whole point of the toggle is to measure
+        // it. Only the round trip is testable here -- nothing in src/test can
+        // reach the provider that calls this.
+        clearCompletionCache()
+        val ctx = buildContext("fun a() {\n    return 1\n}\n", 14)
+
+        cacheCompletion(ctx, "m", 4, 128, true, CachedCompletion("", false, SilenceReason.ECHO_OF_SUFFIX))
+        val echoed = cachedCompletion(ctx, "m", 4, 128, true)
+
+        assertEquals("", echoed?.text)
+        assertEquals(SilenceReason.ECHO_OF_SUFFIX, echoed?.silenceReason)
+
+        // And an entry stored without a reason keeps none, rather than defaulting
+        // to one and inventing an echo that never happened.
+        clearCompletionCache()
+        cacheCompletion(ctx, "m", 4, 128, true, CachedCompletion("", false))
+        assertNull("a blank with no reason must not acquire one", cachedCompletion(ctx, "m", 4, 128, true)?.silenceReason)
+    }
 }

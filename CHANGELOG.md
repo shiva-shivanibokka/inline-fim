@@ -9,7 +9,7 @@
 - Inline code completion from a local fill-in-the-middle model via Ollama,
   shown as grey text and accepted with Tab.
 - Asymmetric context window around the caret (3000 chars before, 1000 after by
-  default), snapped to line boundaries.
+  default), snapped to line boundaries, except where that would reach past the caret.
 - Streaming with debounce, cancellation on the next keystroke, and an LRU cache
   of recent contexts.
 - Silence rules: mid-word, inside strings and comments, line already complete,

@@ -35,7 +35,9 @@ import java.util.Collections
 // So: a character window around the caret, asymmetric. Code depends far more on
 // what came before the caret than what comes after, so the prefix gets 3x the
 // budget. Both edges snap to line boundaries, because handing a model half an
-// identifier teaches it nothing except that the file is corrupt.
+// identifier teaches it nothing except that the file is corrupt -- except where
+// snapping would reach past the caret, where a partial line is kept because no
+// context at all is worse. See buildContext.
 //
 // Starting values, not measured optima, and the two numbers with the most
 // leverage over both latency and quality. Defaults for a setting, so they can be
@@ -97,14 +99,21 @@ fun buildContext(
     )
 }
 
-/** Move [from] forward to the start of the next whole line, so the prefix never begins mid-line. */
+/**
+ * Move [from] forward to the start of the next whole line. [buildContext] discards
+ * this when it would cross the caret, so the prefix it produces is NOT always
+ * line-aligned -- the guarantee is this function's, not the context's.
+ */
 private fun snapForwardToLine(text: CharSequence, from: Int): Int {
     if (from <= 0) return 0
     val nl = text.indexOf('\n', from)
     return if (nl < 0) from else nl + 1
 }
 
-/** Move [to] back to the end of the last whole line, so the suffix never ends mid-line. */
+/**
+ * Move [to] back to the end of the last whole line. As above, [buildContext]
+ * discards this when it would cross the caret.
+ */
 private fun snapBackwardToLine(text: CharSequence, to: Int): Int {
     if (to >= text.length) return text.length
     val nl = text.lastIndexOf('\n', to)
@@ -181,12 +190,25 @@ private data class CacheKey(
 )
 
 /**
- * The trimmed text, plus whether trimming actually cut anything. The flag has to
- * live here: telemetry reports it, and a cache hit that reported `truncated =
- * false` unconditionally would quietly understate how often the line cap binds --
- * a number this project draws conclusions from.
+ * A cached result: the trimmed text, plus whether trimming actually cut anything.
+ * The [truncated] flag has to live here -- telemetry reports it, and a cache hit
+ * that reported `truncated = false` unconditionally would quietly understate how
+ * often the line cap binds, a number this project draws conclusions from.
+ *
+ * [text] is blank when the request produced nothing worth showing, and
+ * [silenceReason] says why, so that serving the entry from cache can replay the
+ * same telemetry the live path recorded.
+ *
+ * Without it a blank entry is ambiguous: the echo rule stores one deliberately,
+ * and an empty model response stores one incidentally. Attributing every blank
+ * hit to the echo rule would overcount the one toggle this project most wants to
+ * measure, which is worse than undercounting it.
  */
-data class CachedCompletion(val text: String, val truncated: Boolean)
+data class CachedCompletion(
+    val text: String,
+    val truncated: Boolean,
+    val silenceReason: SilenceReason? = null,
+)
 
 private val cache: MutableMap<CacheKey, CachedCompletion> = Collections.synchronizedMap(
     object : LinkedHashMap<CacheKey, CachedCompletion>(CACHE_ENTRIES, 0.75f, true) {

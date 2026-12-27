@@ -105,7 +105,15 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
             settings.maxTokens,
             settings.silenceEchoOfSuffix,
         )?.let { cached ->
-            if (cached.text.isBlank()) return InlineCompletionSuggestion.Empty
+            if (cached.text.isBlank()) {
+                // Served from cache, so the live path never ran and never logged.
+                // Without this the counts for whichever rule stored the entry are
+                // a floor rather than a count, and they fall further the better
+                // the cache works. A blank entry with no reason came from an empty
+                // model response, which is not a silence and is not counted.
+                cached.silenceReason?.let { Telemetry.silent(it, decision.language) }
+                return InlineCompletionSuggestion.Empty
+            }
             Telemetry.suggestionShown(
                 SuggestionRecord(
                     model = settings.model,
@@ -209,7 +217,7 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
                 settings.maxLines,
                 settings.maxTokens,
                 settings.silenceEchoOfSuffix,
-                CachedCompletion("", false),
+                CachedCompletion("", false, SilenceReason.ECHO_OF_SUFFIX),
             )
             Telemetry.silent(SilenceReason.ECHO_OF_SUFFIX, decision.language)
             return InlineCompletionSuggestion.Empty

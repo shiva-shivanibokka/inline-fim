@@ -59,8 +59,9 @@ directory, written only while telemetry is enabled in Settings.
 - **`--seed` is there so two runs are comparable.** Changing the seed and the code
   at once tells you nothing. Hold the seed when comparing.
 - **Compare against the recorded numbers, not against nothing.** The README's
-  "What the numbers say" section has the measured baselines. A run with no
-  comparison is a number, not a result.
+  "Measured latency", "Choosing the model" and "Completion quality" sections hold
+  the baselines, and the three-session table holds the real-use ones. A run with
+  no comparison is a number, not a result.
 - **First run after a model change pays the load.** `keep_alive` is 30m in the
   plugin and 5m in `throughput.py`; a cold model shows up as a latency spike that
   is not about your change.

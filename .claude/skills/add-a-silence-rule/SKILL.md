@@ -49,7 +49,8 @@ keep that pattern, so a user who disables the PSI rules pays nothing.
    checkbox whose off state no test exercises. Write yours, and consider adding
    one for whichever rule you are working next to.
 7. **The README's "When it deliberately says nothing" section** -- the list is
-   user-facing and the Settings hint links to it.
+   user-facing, and note that its closing line says how many of the rows are
+   switchable, which a new row changes.
 
 ## The second easy miss: does your rule cache a negative?
 
