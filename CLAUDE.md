@@ -58,7 +58,7 @@ new place source text can now come to rest in.
 | `src/test/kotlin/dev/inlinefim/` | 39 tests, all offline. Five of them run against a stub `HttpServer` on an ephemeral port; the other 34 are pure unit tests |
 | `bench/` | Four Python scripts, measurement only -- not shipped, not on the plugin's classpath. Plus `bench/sessions/`: three committed `.jsonl` telemetry captures from 11 Sep 2026, which `accept_rate.py` reads. **Those files are where the README's real-use numbers come from** -- re-deriving one means reading them, not re-running Ollama. They are also the standing evidence for Rule 2: shapes and timings, no source text |
 | `.github/workflows/build.yml` | Tests, configuration check, packaging |
-| `.claude/` | `skills/measure-it` (which benchmark answers which question, and how to read it), `skills/add-a-silence-rule` (the seven places a rule touches), `agents/mutation-check` and `agents/doc-drift` (below), `settings.json` wiring the hook up, and the hook itself |
+| `.claude/` | `skills/measure-it` (which benchmark answers which question, and how to read it), `skills/add-a-silence-rule` (the seven places a rule touches), `agents/mutation-check` and `agents/doc-drift` (below), `tools/compaction-cost.py` (what compaction costs, measured from this machine's session history -- NOT a plugin benchmark), `settings.json` wiring the hooks up, and the two hooks themselves |
 
 ## Things not to tidy up
 
@@ -192,6 +192,45 @@ because the same mistake kept getting through:
   once the README argued against the change sitting next to it.
 
 They report; they do not fix. Sometimes the prose is right and the code is wrong.
+
+## Surviving compaction
+
+A long session here is summarised, repeatedly, and loses most of itself when it
+is: a median of 94% of the context per event across the 192 compactions on this
+machine, never below 78%. Run `.claude/tools/compaction-cost.py` for the current
+figures rather than quoting these -- the first version of that script reported
+510 events, because Claude Code re-appends prior history on resume and the same
+boundary record is counted again each time. Events are de-duplicated on uuid.
+
+What does NOT need solving: the rules. Claude Code re-reads a project-root
+`CLAUDE.md` from disk after a compaction and puts it back, so a hook that
+re-injects this file would add nothing and create a second copy of the rules to
+fall out of step with the first.
+
+What does: everything this file does not contain. Every mistake made in this
+repo's long sessions has been the same shape -- not a forgotten rule, but a lost
+distinction between what was run and what was merely believed. Counts corrected
+in a commit message and not in the files. Tests called the durable part of the
+work before anyone checked they could fail. An agent written to catch false
+claims, shipped carrying two.
+
+So `.claude/hooks/survive-compaction.py` runs on `PreCompact` and spends its one
+lever -- its output becomes the instructions for the summary -- on keeping
+provenance: which claims were verified by running something and what it printed,
+which were only reasoned about, and what has not yet reached a file. It names the
+uncommitted files too, so the summary has to say what was established about them.
+A `/compact` with the person's own focus instructions passes those through last,
+because this hook's stdout replaces them otherwise.
+
+**It never blocks, and the reason is worth keeping.** An earlier version blocked a
+manual `/compact` once when the tree was dirty, to force a write-down. Blocking an
+automatic compaction is not an option -- when it fires at the real context limit
+the underlying error surfaces and the request fails -- so the guard could only act
+on manual compactions. Then the measurement showed the session it was written for
+compacted three times, all automatic, where it would have fired exactly never,
+against roughly 140 manual compactions in the same history that it would have
+interrupted. A guard that misses every case it was built for and taxes the rest is
+not worth its round trip.
 
 ## One fix the tests cannot reach
 
