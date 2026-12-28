@@ -22,11 +22,37 @@ STALL_MS = 1000
 
 
 def pct(values, p):
+    """Nearest-rank percentile: always an observed value, never interpolated.
+
+    Deliberately NOT statistics.median. At these sample sizes -- ten to twenty
+    -- an interpolated p50 reports a latency that nothing actually took, and
+    every figure here is meant to be a thing that happened. The cost is that
+    for an even count this returns one of the two middle samples rather than
+    their mean, and which one depends on the count: round() breaks the exact
+    .5 tie to even, so n=10 gives the upper middle and n=12 the lower.
+
+    Four of the README's six "excluding stalls" figures would shift by 0.5 to
+    3ms under statistics.median. They are published under this convention;
+    changing it silently would move numbers that are quoted as measurements.
+    Note also that p95 IS the maximum for any n up to 20, so those two columns
+    are not independent on a session this small.
+    """
     if not values:
         return float("nan")
     ordered = sorted(values)
     k = max(0, min(len(ordered) - 1, int(round(p / 100 * len(ordered) + 0.5)) - 1))
     return ordered[k]
+
+
+def ttft_of(record):
+    """The record's time to first token, or None when it was never measured.
+
+    A missing or null ttft_ms used to read as 0 through .get(key, 0) -- which
+    made an unmeasured request a fast one, counted it as "not stalled", and let
+    a null crash the comparison outright.
+    """
+    value = record.get("ttft_ms")
+    return value if isinstance(value, (int, float)) else None
 
 
 def main():
@@ -78,8 +104,10 @@ def main():
 
     live = [r for r in shown if not r.get("cached")]
     if live:
-        ttft = [r["ttft_ms"] for r in live if "ttft_ms" in r]
-        total = [r["total_ms"] for r in live if "total_ms" in r]
+        timed = [r for r in live if ttft_of(r) is not None]
+        ttft = [ttft_of(r) for r in timed]
+        total = [r["total_ms"] for r in live
+                 if isinstance(r.get("total_ms"), (int, float))]
         print(f"\nlatency, in-editor, {len(live)} uncached suggestions")
         print("                      p50        p95        max")
         if ttft:
@@ -94,17 +122,31 @@ def main():
         # the README named this one, which printed neither. A number whose
         # provenance is a person's shell history is the thing this repo is
         # supposed to be against.
-        stalled = [r for r in live if r.get("ttft_ms", 0) > STALL_MS]
-        print(f"  stalls over {STALL_MS / 1000:.0f}s      {len(stalled):5d} of {len(live)}")
-        quick = [r for r in live if r.get("ttft_ms", 0) <= STALL_MS]
-        if stalled and quick:
-            q_ttft = [r["ttft_ms"] for r in quick if "ttft_ms" in r]
-            q_total = [r["total_ms"] for r in quick if "total_ms" in r]
-            print(f"  excluding stalls, {len(quick)} suggestions")
-            if q_ttft:
-                print(f"    time to first tok{pct(q_ttft, 50):7.0f}ms {pct(q_ttft, 95):7.0f}ms {max(q_ttft):7.0f}ms")
-            if q_total:
-                print(f"    total            {pct(q_total, 50):7.0f}ms {pct(q_total, 95):7.0f}ms {max(q_total):7.0f}ms")
+        # Counted over the TIMED requests, not every uncached one. An
+        # unmeasured request is not a fast one, and "0 of 2" where both are
+        # unmeasured reads as two requests that did not stall.
+        if timed:
+            stalled = [r for r in timed if ttft_of(r) > STALL_MS]
+            label = f"stalls over {STALL_MS}ms".replace("1000ms", "1s")
+            print(f"  {label:19s}{len(stalled):5d} of {len(timed)}")
+            if len(timed) < len(live):
+                print(f"    ({len(live) - len(timed)} more were never timed)")
+            quick = [r for r in timed if ttft_of(r) <= STALL_MS]
+            if stalled and quick:
+                q_ttft = [ttft_of(r) for r in quick]
+                q_total = [r["total_ms"] for r in quick
+                           if isinstance(r.get("total_ms"), (int, float))]
+                noun = "suggestion" if len(quick) == 1 else "suggestions"
+                print(f"  excluding stalls, {len(quick)} {noun}")
+                print(f"    time to first tok{pct(q_ttft, 50):7.0f}ms"
+                      f" {pct(q_ttft, 95):7.0f}ms {max(q_ttft):7.0f}ms")
+                if q_total:
+                    if len(q_total) < len(quick):
+                        print(f"    total, {len(q_total)} of them")
+                    else:
+                        print("    total            ", end="")
+                    print(f"{pct(q_total, 50):7.0f}ms"
+                          f" {pct(q_total, 95):7.0f}ms {max(q_total):7.0f}ms")
 
     cached = [r for r in shown if r.get("cached")]
     if shown:

@@ -241,8 +241,8 @@ IntelliJ InlineCompletionProvider          (the platform calls us)
   └─ telemetry                             one JSON record per suggestion
 ```
 
-Six source files, 1216 lines including the commentary, plus 804 lines of tests
-and 816 lines of measurement harness.
+Six source files, 1218 lines including the commentary, plus 804 lines of tests
+and 858 lines of measurement harness.
 
 **No third-party runtime dependencies.** `HttpClient` is JDK 21; Gson and
 `kotlinx-coroutines-future` already ship inside the IntelliJ platform (both in
@@ -622,6 +622,14 @@ printed none of them. The script prints them now.
 | TTFT p50, excluding stalls | 46ms | 176ms | **62ms** |
 | total p50, excluding stalls | 1567ms | 638ms | **461ms** |
 
+The stall denominators are the *uncached* requests, which is why they are not
+the first row: sessions 2 and 3 each served two suggestions from cache, and a
+cache hit has no model latency to stall on. Every p50 here is a nearest-rank
+percentile -- an observed sample, never an interpolated one -- because at ten to
+twenty samples an interpolated median reports a latency that nothing took. Four
+of these six figures would move by between 0.5ms and 3ms under
+`statistics.median`.
+
 **n is 12, 27 and 25, by the author.** That is not an evaluation and the trend is
 not evidence that the plugin got 2.5x better at writing code. Read it as what it
 is: a record of three bugs being found and fixed, where the accept rate is the
@@ -782,7 +790,7 @@ Ordered by how much they should change your reading of the numbers above.
 - **Total p50 is 461ms in real use, against a 300ms goal.** Time to first token
   is well inside budget at 62ms, but nothing renders until the whole suggestion
   is in, so the number that matters is still over.
-- **Three stalls per session are unexplained.** They are no longer the cascade
+- **Three stalls in the latest session are unexplained.** They are no longer the cascade
   that a queue caused -- Ollama's log shows two requests overlapping rather than
   a pile-up -- but "two overlapping requests" is a description, not a diagnosis.
 - **The Python eval is contaminated** and cannot say by how much.
