@@ -141,7 +141,17 @@ A `PostToolUse` hook (`.claude/hooks/no-phantom-test-runs.py`) catches this. It
 does not forbid the cached run -- it fires when a command that asked for tests
 produced a run where the test task did no work, and says so, so the next
 sentence cannot be "tests pass". It enforces sequence, not judgement: it knows
-whether the check ran, never whether the code is right. Incremental compilation can also leave stale test classes that fail with
+whether the check ran, never whether the code is right.
+
+It decides from gradle's OUTPUT, never from the command. It used to go quiet
+whenever the command mentioned `--rerun-tasks`, which `echo remember
+--rerun-tasks; ./gradlew test` switched off without running a thing, and which a
+`&&` chain switched off for its own cached second half. Now every
+`> Task ...:test` line is read with its verdict and the hook is silent if any of
+them did work -- which also stops it crying wolf on a multi-module build, where
+`:core:test UP-TO-DATE` can sit beside an `:app:test` that ran everything.
+
+Incremental compilation can also leave stale test classes that fail with
 `NoSuchMethodError` against code that is actually fine -- `clean` first when a
 failure makes no sense.
 
@@ -204,11 +214,15 @@ They report; they do not fix. Sometimes the prose is right and the code is wrong
 ## Surviving compaction
 
 A long session here is summarised, repeatedly, and loses most of itself when it
-is: a median of 94% of the context per event across the 192 compactions on this
+is: a median of 94% of the context per event across the 195 compactions on this
 machine, never below 78%. Run `.claude/tools/compaction-cost.py` for the current
 figures rather than quoting these -- the first version of that script reported
-510 events, because Claude Code re-appends prior history on resume and the same
-boundary record is counted again each time. Events are de-duplicated on uuid.
+513 records as 513 events, because Claude Code re-appends prior history on
+resume and the same boundary record is then written again, with the same uuid,
+into the SAME file: 8 of the 26 transcripts here repeat their own events, while
+exactly one pair of different files overlaps at all. Events are de-duplicated
+on uuid, globally; sessions are grouped on the uuid of their first event, so a
+whole resumed copy counts once.
 
 What does NOT need solving: the rules. Claude Code re-reads a project-root
 `CLAUDE.md` from disk after a compaction and puts it back, so a hook that

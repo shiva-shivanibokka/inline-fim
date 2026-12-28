@@ -19,18 +19,43 @@ says so. The hook objects only to the *conclusion* -- it fires when a command
 that asked for tests produced a run in which the test task did no work, and says
 so plainly, so the next line of reasoning cannot be "tests pass".
 
+It decides from the OUTPUT, never from the command. The first version asked
+whether the command contained --rerun-tasks and stayed silent if it did, which
+is unsound twice over: `echo remember --rerun-tasks; ./gradlew test` switched
+the guard off without running anything, and a command that mentioned the flag
+anywhere -- including in a comment, or in an earlier half of a `&&` chain --
+disabled it for the cached half that followed. What the flag was standing in
+for is "did a test task really execute", and gradle says that directly.
+
+So: every `> Task ...:test` line in the output is read with its verdict, and the
+hook is silent if ANY of them ran. That also stops it crying wolf on a
+multi-module build, where `:core:test UP-TO-DATE` sits beside an `:app:test`
+that genuinely ran 41 tests -- the first version called that zero tests.
+
 Enforces sequence, not judgement: it cannot tell whether the code is correct,
 only whether the check actually ran.
+
+Exit 2 is deliberate. Exit 1 does NOT block in Claude Code -- it is a plain
+failure the model never sees -- so every unexpected input is steered to 0 or 2
+and never allowed to raise. A guard that dies quietly is worse than no guard,
+because its silence reads as approval.
 """
 import json
 import re
 import sys
 
-# ":test" and then a skip verdict. Written with a word boundary on purpose:
-# ":testClasses UP-TO-DATE" is normal and harmless, and matching it would make
-# this hook cry wolf on every single run. A hook that cries wolf gets switched
-# off, which is worse than no hook.
-SKIPPED = re.compile(r":test\s+(UP-TO-DATE|FROM-CACHE|NO-SOURCE|SKIPPED)")
+# A gradle task line for a test task, with whatever verdict follows it. The
+# lookahead is what keeps ":testClasses UP-TO-DATE" and ":compileTestKotlin"
+# out: the task path has to END at "test". Those lines are normal on every run,
+# and matching them would make this hook cry wolf constantly. A hook that cries
+# wolf gets switched off, which is worse than no hook.
+#
+# The optional leading group covers multi-module paths like ":app:test".
+TEST_TASK = re.compile(r"^>\s+Task\s+(?::[\w.-]+)*:test(?=\s|$)(.*)$", re.MULTILINE)
+
+# Verdicts that mean the task produced nothing. Anything else on that line --
+# including nothing at all, which is what a real run prints -- means it worked.
+SKIP_VERDICTS = frozenset({"UP-TO-DATE", "FROM-CACHE", "NO-SOURCE", "SKIPPED"})
 
 # Tasks that pull the test task in. `build` and `check` run tests too, so a
 # phantom run hides behind them just as well as behind `test`.
@@ -45,15 +70,24 @@ def main() -> int:
     except Exception:
         return 0
 
+    # Valid JSON is not necessarily an object. Stdin of `"auto"` or `[1,2]`
+    # parses fine and then raises AttributeError on .get, which exits 1 -- and
+    # exit 1 does not block, so the guard would vanish without a word. The
+    # sibling hook hit this first; the fix was not carried across until a
+    # review found the same hole here.
+    if not isinstance(event, dict):
+        return 0
+
     if event.get("tool_name") != "Bash":
         return 0
 
-    command = (event.get("tool_input") or {}).get("command") or ""
-    if "gradlew" not in command or not ASKS_FOR_TESTS.search(command):
+    tool_input = event.get("tool_input")
+    if not isinstance(tool_input, dict):
         return 0
-
-    # --rerun-tasks forces real work, so there is nothing to warn about.
-    if "--rerun-tasks" in command:
+    command = tool_input.get("command")
+    if not isinstance(command, str):
+        return 0
+    if "gradlew" not in command or not ASKS_FOR_TESTS.search(command):
         return 0
 
     response = event.get("tool_response")
@@ -62,12 +96,19 @@ def main() -> int:
     else:
         output = str(response or "")
 
-    verdict = SKIPPED.search(output)
-    if not verdict:
+    verdicts = [m.group(1).strip() for m in TEST_TASK.finditer(output)]
+    if not verdicts:
+        # No test task line at all: the output says nothing either way, so
+        # there is no claim to object to.
         return 0
+    if any(v not in SKIP_VERDICTS for v in verdicts):
+        # At least one test task did real work. Cached siblings alongside it
+        # are not a phantom run.
+        return 0
+    verdict = verdicts[0]
 
     sys.stderr.write(
-        f"The test task did no work: gradle reported `:test {verdict.group(1)}`.\n"
+        f"The test task did no work: gradle reported `:test {verdict}`.\n"
         f"\n"
         f"Zero tests ran. BUILD SUCCESSFUL here means the cache was warm, not\n"
         f"that anything passed, and stale test classes can survive behind it.\n"

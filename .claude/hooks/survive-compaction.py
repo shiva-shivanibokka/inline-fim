@@ -47,7 +47,15 @@ from pathlib import Path
 # Documented cap for this hook's stdout; past it the output is truncated and a
 # marker appended, which would silently cut the instructions in half. The block
 # below is ~1KB, so the file list has room, but it is capped anyway.
+#
+# Counted in BYTES, and written as bytes, because this ran 23 over on Windows.
+# Python's text mode translates every \n to \r\n here, so 9,999 characters left
+# the process as 10,023 bytes -- the one thing the cap exists to prevent. The
+# cap is also applied to the person's own block rather than to the whole string,
+# so an over-long /compact instruction can never cut these instructions off
+# mid-sentence; it gets a visible marker instead.
 STDOUT_CAP = 10_000
+TRUNCATION_MARKER = "\n[...truncated to fit the hook's output cap]\n"
 MAX_FILES = 20
 
 INSTRUCTIONS = """\
@@ -142,16 +150,49 @@ def main():
     # stdout BECOMES the summary instructions, so printing only its own block
     # would quietly discard theirs. Theirs goes last, where it is read as the
     # specific instruction over this file's general one.
-    custom = payload.get("custom_instructions")
-    if isinstance(custom, str) and custom.strip():
-        out.append(f"\nThe person asked specifically for this, which takes "
-                   f"precedence over the above:\n{custom.strip()}\n")
+    base = "".join(out)
 
-    text = "".join(out)
-    if len(text) > STDOUT_CAP:
-        text = text[:STDOUT_CAP - 1]
-    sys.stdout.write(text)
+    custom = payload.get("custom_instructions")
+    tail = ""
+    if isinstance(custom, str) and custom.strip():
+        tail = (f"\nThe person asked specifically for this, which takes "
+                f"precedence over the above:\n{custom.strip()}\n")
+
+    text = fit(base, tail)
+    # Bypass text mode: on Windows it would turn every \n into \r\n after the
+    # measurement and push the result back over the cap.
+    sys.stdout.flush()
+    sys.stdout.buffer.write(text.encode("utf-8"))
+    sys.stdout.buffer.flush()
     return 0
+
+
+def fit(base: str, tail: str) -> str:
+    """Join the two blocks within STDOUT_CAP bytes, cutting only the tail.
+
+    The base is this file's own instructions and is tiny and known. The tail is
+    whatever the person typed after /compact and is unbounded, so it is the
+    part that gives way -- and it is marked where it was cut, rather than just
+    stopping. If the base alone somehow exceeds the cap, it is cut too, since
+    returning something is better than being truncated by the harness at a
+    point of its choosing.
+    """
+    def nbytes(t: str) -> int:
+        return len(t.encode("utf-8"))
+
+    if nbytes(base) + nbytes(tail) <= STDOUT_CAP:
+        return base + tail
+
+    room = STDOUT_CAP - nbytes(base) - nbytes(TRUNCATION_MARKER)
+    if room > 0:
+        return base + clip_bytes(tail, room) + TRUNCATION_MARKER
+    return clip_bytes(base, STDOUT_CAP)
+
+
+def clip_bytes(text: str, limit: int) -> str:
+    """Cut to at most [limit] bytes without splitting a character in half."""
+    raw = text.encode("utf-8")[:limit]
+    return raw.decode("utf-8", errors="ignore")
 
 
 if __name__ == "__main__":

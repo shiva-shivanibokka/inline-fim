@@ -80,6 +80,7 @@ def collect(roots, needle):
         except OSError:
             continue
         first_at = None
+        session_uid = None
         for i, line in enumerate(lines):
             # Cheap substring test first: these files run to tens of thousands
             # of records and parsing every one takes minutes, not seconds.
@@ -89,12 +90,20 @@ def collect(roots, needle):
                 rec = json.loads(line)
             except ValueError:
                 continue
+            # A line can parse and still not be an object: one list-valued
+            # line containing the substring used to kill the whole run with an
+            # AttributeError. A truncated line is already handled -- json
+            # raises ValueError and we skip -- but this one does not.
+            if not isinstance(rec, dict):
+                continue
             meta = rec.get("compactMetadata")
-            if not meta:
+            if not isinstance(meta, dict) or not meta:
                 continue
             if first_at is None:
                 first_at = i
             uid = rec.get("uuid")
+            if session_uid is None:
+                session_uid = uid
             key = uid or f"{f}:{i}"
             events.setdefault(key, {
                 "project": f.parent.name,
@@ -104,12 +113,24 @@ def collect(roots, needle):
                 "ms": meta.get("durationMs"),
             })
         if first_at is not None and lines:
-            # Keyed by full path, not a truncated id: the same project name
-            # exists under both roots, so a short key could merge two unrelated
-            # sessions. Measured in RECORDS, which is a proxy for "how much of
-            # the session" and not a measure of tokens or time.
-            per_session[str(f)] = 100 * (len(lines) - first_at) // len(lines)
-    return events, per_session, counts
+            # The events are de-duplicated on uuid, so this denominator has to
+            # be too, or a de-duplicated numerator sits beside a duplicated
+            # one and "events per session" means nothing. Claude Code
+            # re-appends prior history on resume, so a resumed session is a
+            # second FILE holding the same events -- and its first compaction
+            # carries the same uuid. Group on that, and keep the longest copy,
+            # which is the furthest the session actually got.
+            #
+            # Falls back to the path when a record has no uuid, which keeps
+            # such a file as its own session rather than merging unrelated
+            # ones. Measured in RECORDS: a proxy for "how much of the session",
+            # not a measure of tokens or time.
+            group = session_uid or str(f)
+            share = 100 * (len(lines) - first_at) // len(lines)
+            prior = per_session.get(group)
+            if prior is None or len(lines) > prior[0]:
+                per_session[group] = (len(lines), share)
+    return events, {k: v[1] for k, v in per_session.items()}, counts
 
 
 def main():
@@ -203,7 +224,10 @@ def main():
         print("\n  Every event:")
         print(f"    {'trigger':<9}{'pre':>10}{'post':>9}{'dropped':>9}")
         for r in rows:
-            if not (r["pre"] and r["post"]):
+            # `is None`, not truthiness: postTokens == 0 is a total drop, the
+            # largest event there can be, and a truthiness test dropped it from
+            # the itemisation while the summary above still counted it.
+            if r["pre"] is None or r["post"] is None or r["pre"] <= 0:
                 continue
             d = 100 * (r["pre"] - r["post"]) // r["pre"]
             print(f"    {str(r['trigger']):<9}{r['pre']:>10,}{r['post']:>9,}{d:>8}%")
