@@ -85,6 +85,13 @@ So: **when a latency answer matters, check `accept_rate.py` on real telemetry to
 not just `latency.py`. A benchmark can be repeatable, correct, and about nothing
 that happens.
 
+`accept_rate.py` also separates stalls -- a time to first token over 1s, which is
+a cold model or a queued request rather than the plugin -- and prints both p50s
+again with them removed. One stall drags the p50 of a dozen samples around by
+itself, so quote the stall count beside any p50 from a session this small. Those
+three figures are the ones the README used to state without any script printing
+them.
+
 ## Changing the window and expecting the bench to notice
 
 It will not. The defaults live in `bench/fim_window.py` (and separately in

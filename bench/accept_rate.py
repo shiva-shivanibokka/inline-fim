@@ -16,6 +16,11 @@ import json
 import sys
 
 
+# Above this, a time to first token is a cold model or a queued request rather
+# than a measurement of the plugin. Matches the README's "stalls over 1s".
+STALL_MS = 1000
+
+
 def pct(values, p):
     if not values:
         return float("nan")
@@ -81,6 +86,25 @@ def main():
             print(f"  time to first tok  {pct(ttft, 50):7.0f}ms {pct(ttft, 95):7.0f}ms {max(ttft):7.0f}ms")
         if total:
             print(f"  total              {pct(total, 50):7.0f}ms {pct(total, 95):7.0f}ms {max(total):7.0f}ms")
+
+        # A stall is a cold model or a queued request, not the plugin being
+        # slow, and one of them drags a p50 of a dozen samples around on its
+        # own. The README quotes a stall count and both p50s with stalls taken
+        # out, and for a while no committed script printed any of the three --
+        # the README named this one, which printed neither. A number whose
+        # provenance is a person's shell history is the thing this repo is
+        # supposed to be against.
+        stalled = [r for r in live if r.get("ttft_ms", 0) > STALL_MS]
+        print(f"  stalls over {STALL_MS / 1000:.0f}s      {len(stalled):5d} of {len(live)}")
+        quick = [r for r in live if r.get("ttft_ms", 0) <= STALL_MS]
+        if stalled and quick:
+            q_ttft = [r["ttft_ms"] for r in quick if "ttft_ms" in r]
+            q_total = [r["total_ms"] for r in quick if "total_ms" in r]
+            print(f"  excluding stalls, {len(quick)} suggestions")
+            if q_ttft:
+                print(f"    time to first tok{pct(q_ttft, 50):7.0f}ms {pct(q_ttft, 95):7.0f}ms {max(q_ttft):7.0f}ms")
+            if q_total:
+                print(f"    total            {pct(q_total, 50):7.0f}ms {pct(q_total, 95):7.0f}ms {max(q_total):7.0f}ms")
 
     cached = [r for r in shown if r.get("cached")]
     if shown:

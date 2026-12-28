@@ -242,7 +242,7 @@ IntelliJ InlineCompletionProvider          (the platform calls us)
 ```
 
 Six source files, 1216 lines including the commentary, plus 804 lines of tests
-and 792 lines of measurement harness.
+and 816 lines of measurement harness.
 
 **No third-party runtime dependencies.** `HttpClient` is JDK 21; Gson and
 `kotlinx-coroutines-future` already ship inside the IntelliJ platform (both in
@@ -600,8 +600,17 @@ the file.
 Three sessions in the sandbox by one person, each a few minutes of ordinary
 Python. Sessions 2 and 3 each follow a fix that the previous session's telemetry
 had exposed, so this is the log of a feedback loop, not three samples of one
-thing. `bench/accept_rate.py` over the raw files, which are kept in
-`bench/sessions/`:
+thing. The raw files are kept in `bench/sessions/`, and every row below comes
+out of
+
+```
+python bench/accept_rate.py bench/sessions/session1-before-earlystop.jsonl
+```
+
+and its two siblings. Three of these rows did not, until recently: the stall
+count and the two p50s with stalls removed were real but came from a shell
+one-liner that was never committed, while this section named a script that
+printed none of them. The script prints them now.
 
 | | 1 | 2 | 3 |
 |---|---|---|---|
