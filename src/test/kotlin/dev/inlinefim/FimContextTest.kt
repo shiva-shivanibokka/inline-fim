@@ -221,6 +221,42 @@ class FimContextTest {
     }
 
     @Test
+    fun `a caret at the start of a line keeps the previous line, not nothing`() {
+        // The boundary the two tests above miss by one character. They put the
+        // snapped edge PAST the caret; this puts it exactly ON the caret, which
+        // is what happens whenever the caret sits at column 0 and the preceding
+        // line is longer than prefixChars. snapForwardToLine then returns the
+        // position just after that newline -- the caret itself -- and a guard
+        // that only rejects "past" accepts it, so the prefix comes back empty.
+        val text = "a".repeat(20) + "\n" + "val x = 1\n"
+        val caret = text.indexOf("val")
+        assertEquals("the caret must sit at column 0 for this to be the case under test", 21, caret)
+
+        val ctx = buildContext(text, caret, prefixChars = 6, suffixChars = 200)
+
+        assertEquals("a partial line, not an empty prefix", 6, ctx.prefix.length)
+        // Five characters of the previous line plus its newline: the raw bound is
+        // taken as-is, so what the model gets is the tail of the line above and
+        // the line break -- real context, where before it got nothing at all.
+        assertEquals("aaaaa\n", ctx.prefix)
+    }
+
+    @Test
+    fun `a caret at the end of a line keeps what follows, not nothing`() {
+        // The mirror boundary, and the one a person hits by typing at the end of
+        // a line. The caret sits ON the newline, so snapping the end back to a
+        // line boundary finds that same newline and lands exactly on the caret.
+        val text = "val a = 1\n" + "b".repeat(400)
+        val caret = text.indexOf("\n")
+        assertEquals("the caret must sit on the newline for this to be the case under test", 9, caret)
+
+        val ctx = buildContext(text, caret, prefixChars = 200, suffixChars = 50)
+
+        assertEquals("a partial line, not an empty suffix", 50, ctx.suffix.length)
+        assertEquals("val a = 1", ctx.prefix)
+    }
+
+    @Test
     fun `carets with different preceding text no longer collapse to one context`() {
         // Why the collapse mattered beyond completion quality: an empty window is
         // identical everywhere, so one cache entry was served for carets whose

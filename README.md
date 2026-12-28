@@ -114,7 +114,7 @@ git clone https://github.com/shiva-shivanibokka/inline-fim
 cd inline-fim
 
 ./gradlew runIde        # sandbox IDE with the plugin loaded
-./gradlew test          # 39 tests, no Ollama needed, no network
+./gradlew test          # 41 tests, no Ollama needed, no network
 ./gradlew buildPlugin   # -> build/distributions/inline-fim-0.1.0.zip
 ```
 
@@ -241,7 +241,7 @@ IntelliJ InlineCompletionProvider          (the platform calls us)
   └─ telemetry                             one JSON record per suggestion
 ```
 
-Six source files, 1213 lines including the commentary, plus 768 lines of tests
+Six source files, 1216 lines including the commentary, plus 804 lines of tests
 and 671 lines of measurement harness.
 
 **No third-party runtime dependencies.** `HttpClient` is JDK 21; Gson and
@@ -273,7 +273,7 @@ actually run.
 ### Context assembly
 
 **3000 characters of prefix, 1000 of suffix, both snapped to line boundaries --
-except where snapping would cross the caret.**
+except where snapping would reach or cross the caret.**
 Defaults rather than fixed values -- both are in Settings. Three of the four
 bench scripts hold
 their own copies of the same two numbers, so changing the setting does not change
@@ -655,7 +655,7 @@ distinction yet.
 
 ## Tests
 
-39, all runnable offline without Ollama.
+41, all runnable offline without Ollama.
 
 Three of them are about cancellation, and the history of those three is the most
 useful thing in this section.

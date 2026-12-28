@@ -23,7 +23,7 @@ part-way, and fails if the server got to finish. Know what it covers:
 - **`FimEngine.stream` only.** Nothing in `src/test/` touches
   `InlineFimProvider`. Its `catch` chain and its `takeWhile` are not exercised by
   any test, so letting `catch (e: Exception)` swallow a `CancellationException`
-  in the provider leaves all 39 tests green while Rule 1 is broken. That half is
+  in the provider leaves all 41 tests green while Rule 1 is broken. That half is
   a review-time check, like Rule 2.
 - **Two of the three watch the server; know which is which.** The first asserts
   the server never finished streaming. The third asserts both that cancelling
@@ -55,7 +55,7 @@ new place source text can now come to rest in.
 | Path | What is in it |
 | --- | --- |
 | `src/main/kotlin/dev/inlinefim/` | Six files. `FimEngine` (prompt, HTTP, cache), `InlineFimProvider` (platform entry point), `Silence` (when to say nothing), `FimSettings` (state and UI), `Telemetry`, `FimWarmup` |
-| `src/test/kotlin/dev/inlinefim/` | 39 tests, all offline. Five of them run against a stub `HttpServer` on an ephemeral port; the other 34 are pure unit tests |
+| `src/test/kotlin/dev/inlinefim/` | 41 tests, all offline. Five of them run against a stub `HttpServer` on an ephemeral port; the other 36 are pure unit tests |
 | `bench/` | Four Python scripts, measurement only -- not shipped, not on the plugin's classpath. Plus `bench/sessions/`: three committed `.jsonl` telemetry captures from 11 Sep 2026, which `accept_rate.py` reads. **Those files are where the README's real-use numbers come from** -- re-deriving one means reading them, not re-running Ollama. They are also the standing evidence for Rule 2: shapes and timings, no source text |
 | `.github/workflows/build.yml` | Tests, configuration check, packaging |
 | `.claude/` | `skills/measure-it` (which benchmark answers which question, and how to read it), `skills/add-a-silence-rule` (the seven places a rule touches), `agents/mutation-check` and `agents/doc-drift` (below), `tools/compaction-cost.py` (what compaction costs, measured from this machine's session history -- NOT a plugin benchmark), `settings.json` wiring the hooks up, and the two hooks themselves |
@@ -71,6 +71,14 @@ new place source text can now come to rest in.
 - **`<|cursor|>` belongs in `STOP_TOKENS`.** The offline eval caught it appearing
   raw in completions -- in every build up to that point. Reading the code would
   never have found it.
+- **The caret guards in `buildContext` are `>=` and `<=`, not `>` and `<`.**
+  They were `>` and `<` for 29 hours, which looked right and was off by one. A
+  snapped edge landing exactly ON the caret collapses that side to empty just as
+  surely as one landing past it, and it is the commoner case: it happens whenever
+  the caret sits at column 0, or at the end of a line, and that line is as long
+  as the window or longer -- the threshold is equality, which is the whole bug.
+  The two tests named `a caret at the start of a line...` and `a caret at the
+  end of a line...` are the only guards, one per side.
 - **The provider snapshots the settings; do not simplify it back.**
   `FimSettings.get()` returns the live object the Settings UI writes into, and the
   provider reads some fields twice per request -- `silenceEchoOfSuffix` decides the

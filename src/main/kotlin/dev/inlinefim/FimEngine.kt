@@ -36,7 +36,7 @@ import java.util.Collections
 // what came before the caret than what comes after, so the prefix gets 3x the
 // budget. Both edges snap to line boundaries, because handing a model half an
 // identifier teaches it nothing except that the file is corrupt -- except where
-// snapping would reach past the caret, where a partial line is kept because no
+// snapping would reach the caret or pass it, where a partial line is kept because
 // context at all is worse. See buildContext.
 //
 // Starting values, not measured optima, and the two numbers with the most
@@ -69,7 +69,7 @@ fun buildContext(
     prefixChars: Int = DEFAULT_PREFIX_CHARS,
     suffixChars: Int = DEFAULT_SUFFIX_CHARS,
 ): FimContext {
-    // Snap to whole lines, but never past the caret. Both edges used to clamp with
+    // Snap to whole lines, but never as far as the caret. Both edges used to clamp with
     // coerceAtMost/coerceAtLeast, which silently collapsed the window to EMPTY in
     // two reachable cases:
     //
@@ -85,14 +85,17 @@ fun buildContext(
     //
     // A partial line beats nothing: FIM models handle a prefix that begins
     // mid-token perfectly well, which is the whole point of the format. So when
-    // snapping would cross the caret, keep the raw bound.
+    // snapping would reach or cross the caret, keep the raw bound. Landing exactly
+    // ON the caret is the same disaster as landing past it -- an empty side -- and
+    // it is the commoner case: it happens whenever the caret sits at column 0, or
+    // at the end of a line, and that line is longer than the window.
     val rawStart = (caret - prefixChars).coerceAtLeast(0)
     val snappedStart = snapForwardToLine(text, rawStart)
-    val start = if (snappedStart > caret) rawStart else snappedStart
+    val start = if (snappedStart >= caret) rawStart else snappedStart
 
     val rawEnd = (caret + suffixChars).coerceAtMost(text.length)
     val snappedEnd = snapBackwardToLine(text, rawEnd)
-    val end = if (snappedEnd < caret) rawEnd else snappedEnd
+    val end = if (snappedEnd <= caret) rawEnd else snappedEnd
     return FimContext(
         prefix = text.subSequence(start, caret).toString(),
         suffix = text.subSequence(caret, end).toString(),
@@ -101,7 +104,7 @@ fun buildContext(
 
 /**
  * Move [from] forward to the start of the next whole line. [buildContext] discards
- * this when it would cross the caret, so the prefix it produces is NOT always
+ * this when it would reach or cross the caret, so the prefix it produces is NOT always
  * line-aligned -- the guarantee is this function's, not the context's.
  */
 private fun snapForwardToLine(text: CharSequence, from: Int): Int {
@@ -112,7 +115,7 @@ private fun snapForwardToLine(text: CharSequence, from: Int): Int {
 
 /**
  * Move [to] back to the end of the last whole line. As above, [buildContext]
- * discards this when it would cross the caret.
+ * discards this when it would reach or cross the caret.
  */
 private fun snapBackwardToLine(text: CharSequence, to: Int): Int {
     if (to >= text.length) return text.length
