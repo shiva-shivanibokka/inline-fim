@@ -3,10 +3,11 @@
 
 Every bench script needs the same window the plugin builds, and for a while
 each had its own copy of it. Both copies then missed two fixes to the Kotlin --
-b33d691 and the one after it -- while their docstrings went on saying "port of
-buildContext(), keep the two in step". They measured a window the plugin had
-stopped building, in exactly the cases those fixes were about. One copy, here,
-so there is one thing to update.
+b33d691 and 14969a2 -- and latency.py's copy went on promising "Port of
+buildContext() in FimEngine.kt. Keep the two in step." (offline_eval.py's made
+no such promise, and drifted just the same.) They measured a window the plugin
+had stopped building, in exactly the cases those fixes were about. One copy,
+here, so there is one thing to update.
 
 Run this file to check the port against the Kotlin's own fixtures:
 
@@ -21,10 +22,12 @@ TWO THINGS THAT ARE EASY TO GET WRONG, both of which the old copies did:
 1. Kotlin's lastIndexOf(char, startIndex) searches backwards from startIndex
    INCLUSIVE. Python's rfind(ch, 0, end) stops before `end`. So the Python needs
    end + 1, or it misses a newline sitting exactly on the bound. This is not
-   theoretical: sweeping every text of up to 7 characters over {a, newline},
-   every caret and five window sizes, the exclusive form the old copies used
-   gives a different window in 18,855 cases. It takes a blank line at the
-   suffix bound, which real code is full of.
+   theoretical. Sweeping every text of up to 7 characters over {a, newline},
+   every caret and five window sizes -- 44,800 windows -- the exclusive form
+   the old copies used differs in 2,760 of them. It takes a blank line at the
+   suffix bound, which real code is full of. (An earlier note here said 18,855,
+   which was the same measurement over a three-character alphabet. Correct for
+   that sweep, wrong for the one it described.)
 
 2. The snap is discarded when it would REACH the caret, not only when it would
    pass it. Landing exactly on the caret empties that side of the window just as
@@ -76,7 +79,7 @@ def build_context(text, caret, prefix_chars=PREFIX_CHARS,
 
 
 def _self_test():
-    # Each case: FimContextTest.kt's fixture and its asserted result.
+    # Cases 1-5: FimContextTest.kt's fixtures and their asserted results.
     text = "fun a() {\n" + " " * 40 + "val x = compute()\n}\n"
     caret = text.index("compute()") + len("compute(")
     prefix, _ = build_context(text, caret, 6, 200)
@@ -109,6 +112,23 @@ def _self_test():
     prefix, suffix = build_context(text, 7, 3000, 1000, suffix_from=8)
     assert prefix == "one\ntwo", f"{prefix!r}"
     assert suffix == "three\n", f"{suffix!r}"
+
+    # The two cases below have no Kotlin counterpart, and that is the point.
+    # Everything above is transcribed from FimContextTest, so it pins only what
+    # Kotlin already pins -- and the two things THIS file introduced are
+    # exactly the two Kotlin cannot pin. A review reverted each candidate
+    # regression in turn: the >= and <= guards were caught by the cases above,
+    # these two were not caught by anything.
+
+    # The inclusive rfind. With the exclusive form this returns ("", "a").
+    assert build_context("a\n\n", 0, 200, 2) == ("", "a\n"), \
+        "snap_backward_to_line needs Kotlin's inclusive startIndex"
+
+    # The end guard compares against suffix_from, not caret. Against caret this
+    # returns ("", "") -- a snapped end past the caret but before suffix_from
+    # empties the suffix anyway, which is the collapse the guard exists for.
+    assert build_context("a\na", 0, 200, 1, suffix_from=1) == ("", "\n"), \
+        "the end guard must compare against suffix_from"
 
     print("fim_window: all cases pass")
 

@@ -43,11 +43,13 @@ import java.util.Collections
 // leverage over both latency and quality. Defaults for a setting, so they can be
 // changed and felt without a rebuild.
 //
-// Note the limit honestly: all three of bench/latency.py, bench/offline_eval.py
-// and bench/throughput.py hardcode their own copy of these two numbers, so a
-// measured sweep still means editing the Python as well. Four copies of one
-// value is a drift waiting to happen, and making the bench read them from the
-// command line is the real prerequisite for tuning this properly.
+// Note the limit honestly: the bench scripts cannot see the setting. They take
+// these two numbers from bench/fim_window.py -- which is also the one Python
+// port of buildContext, after two private copies of it drifted -- and
+// bench/throughput.py keeps its own on purpose. So a measured sweep still means
+// editing the Python as well, in two places rather than three, and making the
+// bench read them from the command line is the real prerequisite for tuning
+// this properly.
 
 const val DEFAULT_PREFIX_CHARS = 3000
 const val DEFAULT_SUFFIX_CHARS = 1000

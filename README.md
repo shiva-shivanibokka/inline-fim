@@ -242,7 +242,7 @@ IntelliJ InlineCompletionProvider          (the platform calls us)
 ```
 
 Six source files, 1216 lines including the commentary, plus 804 lines of tests
-and 768 lines of measurement harness.
+and 792 lines of measurement harness.
 
 **No third-party runtime dependencies.** `HttpClient` is JDK 21; Gson and
 `kotlinx-coroutines-future` already ship inside the IntelliJ platform (both in
@@ -275,8 +275,9 @@ actually run.
 **3000 characters of prefix, 1000 of suffix, both snapped to line boundaries --
 except where snapping would reach or cross the caret.**
 Defaults rather than fixed values -- both are in Settings, which the bench
-scripts cannot see: they take the defaults from `bench/fim_window.py`, so
-changing the setting does not change what the eval measures.
+scripts cannot see: they take the defaults from `bench/fim_window.py`, and
+`bench/throughput.py` keeps its own copy on purpose, so changing the setting
+does not change what the eval measures.
 
 Whole-file context spends the latency budget on prefill for tokens the model does
 not need. Current-line context strips the function signature and local variables
@@ -732,10 +733,10 @@ is a request id and a start timestamp, which is a few lines.
 
 **Tune the context window and the line cap against the eval.** 3000/1000 and four
 lines are reasoned, not optimised. The window is adjustable from Settings now, but
-that only helps a human feel the difference: `bench/latency.py`,
-`bench/offline_eval.py` and `bench/throughput.py` each hardcode their own copy, so
-a real sweep means editing the Python too. Four copies of one number is its own
-problem. Giving the bench a
+that only helps a human feel the difference: the bench scripts cannot read the
+setting. They take the defaults from `bench/fim_window.py`, and
+`bench/throughput.py` keeps its own copy deliberately, so a real sweep still
+means editing the Python too. Giving the bench a
 `--prefix-chars` / `--suffix-chars` flag is the actual prerequisite, and it comes
 first. Tuning them on a hunch is the mistake this project has otherwise avoided,
 and the eval is cheap enough to answer both properly.
