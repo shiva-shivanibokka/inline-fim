@@ -5,7 +5,12 @@ description: Run the inline-fim benchmarks and read the results. Use for any que
 
 # Measure it
 
-Four scripts in `bench/`. Each answers a different question, and picking the wrong
+Four scripts in `bench/` that measure something, plus `fim_window.py`, which
+measures nothing: it is the single port of `FimEngine.buildContext` that the
+other scripts import, and `python bench/fim_window.py` checks it against
+`FimContextTest`'s fixtures. Run that after touching the window.
+
+Each of the four answers a different question, and picking the wrong
 one is how you end up with an honest number about the wrong thing -- which has
 already happened in this repo once: a benchmark reported p50 210ms while real use
 was 1567ms, because the benchmark never hit the line cap.
@@ -82,7 +87,8 @@ that happens.
 
 ## Changing the window and expecting the bench to notice
 
-It will not. `latency.py`, `offline_eval.py` and `throughput.py` each hardcode
-their own `PREFIX_CHARS` / `SUFFIX_CHARS`, and none of them reads the plugin's
-settings. Sweeping the window means editing those files too -- see CLAUDE.md.
-Giving them `--prefix-chars` / `--suffix-chars` flags is the outstanding fix.
+It will not. The defaults live in `bench/fim_window.py` (and separately in
+`throughput.py`, which does its own raw slicing on purpose), and none of the
+scripts reads the plugin's settings. Sweeping the window means editing those two
+files -- see CLAUDE.md. Giving them `--prefix-chars` / `--suffix-chars` flags is
+the outstanding fix.

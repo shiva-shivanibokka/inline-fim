@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Measure time-to-first-token for the plugin's FIM requests.
 
-Mirrors what the plugin actually sends: same context window, same line snapping,
-same FIM tokens, same Ollama options. It measures the model and HTTP portion of
+Mirrors what the plugin actually sends: the window comes from
+bench/fim_window.py, which is the single port of FimEngine.buildContext, and the
+FIM tokens and Ollama options match the plugin's. It measures the model and HTTP portion of
 the round trip -- everything except IDE-side context assembly and rendering,
 which are microseconds of string slicing against hundreds of milliseconds of
 model time.
@@ -19,6 +20,7 @@ No dependencies; stdlib only.
 import argparse
 import glob
 import json
+import os
 import random
 import statistics
 import sys
@@ -26,34 +28,22 @@ import time
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fim_window import build_context  # noqa: E402
+
 # 127.0.0.1, not localhost: on Windows the latter resolves to ::1 first and costs
 # ~2s per new connection failing over to IPv4. Measured, see README.
 OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 DEFAULT_MODEL = "qwen2.5-coder:1.5b-base"
 
-# Must match FimEngine.kt.
-PREFIX_CHARS = 3000
-SUFFIX_CHARS = 1000
+# The context window, and the 3000/1000 defaults, live in bench/fim_window.py:
+# one copy for every bench script, because two copies both drifted from the
+# Kotlin without anyone noticing.
 STOP_TOKENS = [
     "<|endoftext|>", "<|fim_pad|>", "<|file_sep|>", "<|repo_name|>",
     "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>",
     "<|cursor|>", "<|im_start|>", "<|im_end|>",
 ]
-
-
-def build_context(text, caret):
-    """Port of buildContext() in FimEngine.kt. Keep the two in step."""
-    start = max(0, caret - PREFIX_CHARS)
-    if start > 0:
-        nl = text.find("\n", start)
-        start = min(caret, start if nl < 0 else nl + 1)
-
-    end = min(len(text), caret + SUFFIX_CHARS)
-    if end < len(text):
-        nl = text.rfind("\n", 0, end)
-        end = max(caret, end if nl < 0 else nl)
-
-    return text[start:caret], text[caret:end]
 
 
 def fim_prompt(prefix, suffix):

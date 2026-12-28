@@ -242,7 +242,7 @@ IntelliJ InlineCompletionProvider          (the platform calls us)
 ```
 
 Six source files, 1216 lines including the commentary, plus 804 lines of tests
-and 671 lines of measurement harness.
+and 768 lines of measurement harness.
 
 **No third-party runtime dependencies.** `HttpClient` is JDK 21; Gson and
 `kotlinx-coroutines-future` already ship inside the IntelliJ platform (both in
@@ -274,10 +274,9 @@ actually run.
 
 **3000 characters of prefix, 1000 of suffix, both snapped to line boundaries --
 except where snapping would reach or cross the caret.**
-Defaults rather than fixed values -- both are in Settings. Three of the four
-bench scripts hold
-their own copies of the same two numbers, so changing the setting does not change
-what the eval measures.
+Defaults rather than fixed values -- both are in Settings, which the bench
+scripts cannot see: they take the defaults from `bench/fim_window.py`, so
+changing the setting does not change what the eval measures.
 
 Whole-file context spends the latency budget on prefill for tokens the model does
 not need. Current-line context strips the function signature and local variables

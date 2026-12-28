@@ -56,7 +56,7 @@ new place source text can now come to rest in.
 | --- | --- |
 | `src/main/kotlin/dev/inlinefim/` | Six files. `FimEngine` (prompt, HTTP, cache), `InlineFimProvider` (platform entry point), `Silence` (when to say nothing), `FimSettings` (state and UI), `Telemetry`, `FimWarmup` |
 | `src/test/kotlin/dev/inlinefim/` | 41 tests, all offline. Five of them run against a stub `HttpServer` on an ephemeral port; the other 36 are pure unit tests |
-| `bench/` | Four Python scripts, measurement only -- not shipped, not on the plugin's classpath. Plus `bench/sessions/`: three committed `.jsonl` telemetry captures from 11 Sep 2026, which `accept_rate.py` reads. **Those files are where the README's real-use numbers come from** -- re-deriving one means reading them, not re-running Ollama. They are also the standing evidence for Rule 2: shapes and timings, no source text |
+| `bench/` | Five Python scripts, measurement only -- not shipped, not on the plugin's classpath. Plus `bench/sessions/`: three committed `.jsonl` telemetry captures from 11 Sep 2026, which `accept_rate.py` reads. **Those files are where the README's real-use numbers come from** -- re-deriving one means reading them, not re-running Ollama. They are also the standing evidence for Rule 2: shapes and timings, no source text |
 | `.github/workflows/build.yml` | Tests, configuration check, packaging |
 | `.claude/` | `skills/measure-it` (which benchmark answers which question, and how to read it), `skills/add-a-silence-rule` (the seven places a rule touches), `agents/mutation-check` and `agents/doc-drift` (below), `tools/compaction-cost.py` (what compaction costs, measured from this machine's session history -- NOT a plugin benchmark), `settings.json` wiring the hooks up, and the two hooks themselves |
 
@@ -99,21 +99,34 @@ as defaults; nothing else redeclares them.
 
 `bench/` is the exception, and it is the thing to know before changing any
 constant. The scripts are an independent Python reimplementation of the same
-logic -- `latency.py` says so in a comment: "Port of buildContext() in
-FimEngine.kt. Keep the two in step." Every one of those constants exists a second
-time over there:
+logic. Every one of those constants exists a second time over there:
 
 | Constant | Copied into |
 | --- | --- |
 | model name | `latency.py`, `offline_eval.py`, `throughput.py` |
 | Ollama URL | `latency.py`, `offline_eval.py`, `throughput.py` |
 | stop tokens | `latency.py`, `offline_eval.py` |
-| context window | `latency.py`, `offline_eval.py`, `throughput.py` |
+| context window | `fim_window.py`, and `throughput.py` separately |
 
-`throughput.py` diverges further than the table shows: it slices the context raw
-with no line snapping, uses `keep_alive: "5m"` where the plugin uses `"30m"`, and
-sends no stop tokens at all. Treat its numbers as a different experiment, not a
-second opinion on the same one.
+The window used to be copied into each script too, and that is the one that bit:
+both copies missed the two fixes to `buildContext` while their docstrings went on
+saying "Port of buildContext() in FimEngine.kt. Keep the two in step." They
+measured a window the plugin had stopped building, in exactly the cases those
+fixes were about, and nothing noticed because a comment is not a test. It now
+lives once, in `bench/fim_window.py`, which checks itself against
+`FimContextTest`'s own fixtures when you run it:
+
+```
+python bench/fim_window.py
+```
+
+That still cannot prove the Python matches the Kotlin -- only Kotlin can -- but
+it fails loudly if the port drifts from what those tests pin.
+
+`throughput.py` diverges further than the table shows, and deliberately: it
+slices the context raw with no line snapping, uses `keep_alive: "5m"` where the
+plugin uses `"30m"`, and sends no stop tokens at all. Treat its numbers as a
+different experiment, not a second opinion on the same one.
 
 So changing a constant in `FimEngine.kt` does not change what the bench measures.
 **Change one, and grep `bench/` for the old value before calling it done.** The

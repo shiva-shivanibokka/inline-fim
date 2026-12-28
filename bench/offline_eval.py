@@ -37,6 +37,7 @@ No dependencies; stdlib only.
 import argparse
 import glob
 import json
+import os
 import random
 import re
 import sys
@@ -44,11 +45,14 @@ import time
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fim_window import build_context  # noqa: E402
+
 OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 DEFAULT_MODEL = "qwen2.5-coder:1.5b-base"
 
-PREFIX_CHARS = 3000
-SUFFIX_CHARS = 1000
+# The window and its 3000/1000 defaults come from bench/fim_window.py; see the
+# note there about the two copies that drifted.
 STOP_TOKENS = [
     "<|endoftext|>", "<|fim_pad|>", "<|file_sep|>", "<|repo_name|>",
     "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>",
@@ -57,18 +61,8 @@ STOP_TOKENS = [
 
 
 def window(text, caret, suffix_from):
-    """Prefix ends at the caret; suffix starts at suffix_from, both line-snapped."""
-    start = max(0, caret - PREFIX_CHARS)
-    if start > 0:
-        nl = text.find("\n", start)
-        start = min(caret, start if nl < 0 else nl + 1)
-
-    end = min(len(text), suffix_from + SUFFIX_CHARS)
-    if end < len(text):
-        nl = text.rfind("\n", 0, end)
-        end = max(suffix_from, end if nl < 0 else nl)
-
-    return text[start:caret], text[suffix_from:end]
+    """Prefix ends at the caret; suffix starts at suffix_from, both snapped."""
+    return build_context(text, caret, suffix_from=suffix_from)
 
 
 def complete(prefix, suffix, model, max_tokens):
