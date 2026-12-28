@@ -50,12 +50,23 @@ import sys
 # and matching them would make this hook cry wolf constantly. A hook that cries
 # wolf gets switched off, which is worse than no hook.
 #
-# The optional leading group covers multi-module paths like ":app:test".
-TEST_TASK = re.compile(r"^>\s+Task\s+(?::[\w.-]+)*:test(?=\s|$)(.*)$", re.MULTILINE)
+# The optional leading group covers multi-module paths like ":app:test". The
+# leading \s* is not cosmetic: gradle indents this line under some consoles, and
+# an anchored "^>" missed every one of those.
+TEST_TASK = re.compile(
+    r"^\s*>\s+Task\s+((?::[\w.-]+)*:test)(?=\s|$)(.*)$", re.MULTILINE)
 
 # Verdicts that mean the task produced nothing. Anything else on that line --
 # including nothing at all, which is what a real run prints -- means it worked.
 SKIP_VERDICTS = frozenset({"UP-TO-DATE", "FROM-CACHE", "NO-SOURCE", "SKIPPED"})
+
+# Where one gradle invocation ends. A single Bash call can hold several, and
+# each has to be judged on its own: see split_runs.
+BUILD_END = re.compile(r"^\s*BUILD (?:SUCCESSFUL|FAILED)", re.MULTILINE)
+
+# Gradle's rich console wraps these lines in colour. Stripped before matching,
+# because an escape sequence in front of the ">" defeated the line anchor.
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 # Tasks that pull the test task in. `build` and `check` run tests too, so a
 # phantom run hides behind them just as well as behind `test`.
@@ -90,25 +101,30 @@ def main() -> int:
     if "gradlew" not in command or not ASKS_FOR_TESTS.search(command):
         return 0
 
-    response = event.get("tool_response")
-    if isinstance(response, dict):
-        output = f"{response.get('stdout', '')}\n{response.get('stderr', '')}"
-    else:
-        output = str(response or "")
+    output = ANSI.sub("", read_output(event.get("tool_response")))
 
-    verdicts = [m.group(1).strip() for m in TEST_TASK.finditer(output)]
-    if not verdicts:
-        # No test task line at all: the output says nothing either way, so
-        # there is no claim to object to.
+    # Judge each gradle invocation separately. Taking the whole output at once
+    # was the first rewrite's mistake: in `./gradlew test --rerun-tasks &&
+    # ./gradlew test`, or any two invocations in one call, a genuine run in the
+    # first masked a phantom run in the second -- which is the very shape the
+    # rewrite claimed to fix, and the old command-sniffing version caught it.
+    # A run is phantom when it has test task lines and every one of them is a
+    # skip verdict; cached siblings beside a task that did work are fine.
+    for run in split_runs(output):
+        results = [(m.group(1), verdict_of(m.group(2))) for m in TEST_TASK.finditer(run)]
+        if not results:
+            # No test task line in this invocation: it says nothing either
+            # way, so there is no claim to object to.
+            continue
+        if any(v not in SKIP_VERDICTS for _, v in results):
+            continue
+        reported = ", ".join(f"`{task} {v}`" for task, v in results)
+        break
+    else:
         return 0
-    if any(v not in SKIP_VERDICTS for v in verdicts):
-        # At least one test task did real work. Cached siblings alongside it
-        # are not a phantom run.
-        return 0
-    verdict = verdicts[0]
 
     sys.stderr.write(
-        f"The test task did no work: gradle reported `:test {verdict}`.\n"
+        f"The test task did no work: gradle reported {reported}.\n"
         f"\n"
         f"Zero tests ran. BUILD SUCCESSFUL here means the cache was warm, not\n"
         f"that anything passed, and stale test classes can survive behind it.\n"
@@ -122,6 +138,43 @@ def main() -> int:
         f"did not run.\n"
     )
     return 2
+
+
+def read_output(response) -> str:
+    """Whatever the harness put in tool_response, as text.
+
+    A list response used to reach the matcher as its repr -- `['> Task ...']`
+    -- whose leading bracket defeated the line anchor, so a phantom run inside
+    one was missed. Joined element-wise instead.
+    """
+    if isinstance(response, dict):
+        return f"{response.get('stdout', '')}\n{response.get('stderr', '')}"
+    if isinstance(response, (list, tuple)):
+        return "\n".join(str(x) for x in response)
+    return str(response or "")
+
+
+def split_runs(output: str):
+    """One string per gradle invocation, split after each BUILD line."""
+    runs, start = [], 0
+    for m in BUILD_END.finditer(output):
+        runs.append(output[start:m.end()])
+        start = m.end()
+    tail = output[start:]
+    if tail.strip():
+        runs.append(tail)
+    return runs or [output]
+
+
+def verdict_of(trailing: str) -> str:
+    """The verdict token after a task name, normalised.
+
+    Only the first word, upper-cased: gradle has printed `UP-TO-DATE (cached)`,
+    and comparing the whole remainder against the set treated any unrecognised
+    trailing text as real work -- failing open on every format not anticipated.
+    """
+    words = trailing.strip().split()
+    return words[0].upper() if words else ""
 
 
 if __name__ == "__main__":

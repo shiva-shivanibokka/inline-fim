@@ -162,7 +162,7 @@ def main():
     # Bypass text mode: on Windows it would turn every \n into \r\n after the
     # measurement and push the result back over the cap.
     sys.stdout.flush()
-    sys.stdout.buffer.write(text.encode("utf-8"))
+    sys.stdout.buffer.write(encode(text))
     sys.stdout.buffer.flush()
     return 0
 
@@ -178,7 +178,7 @@ def fit(base: str, tail: str) -> str:
     point of its choosing.
     """
     def nbytes(t: str) -> int:
-        return len(t.encode("utf-8"))
+        return len(encode(t))
 
     if nbytes(base) + nbytes(tail) <= STDOUT_CAP:
         return base + tail
@@ -186,13 +186,26 @@ def fit(base: str, tail: str) -> str:
     room = STDOUT_CAP - nbytes(base) - nbytes(TRUNCATION_MARKER)
     if room > 0:
         return base + clip_bytes(tail, room) + TRUNCATION_MARKER
-    return clip_bytes(base, STDOUT_CAP)
+    # No room even for the tail's marker, so the tail goes entirely. Say so
+    # anyway: a silent drop is the failure this function exists to prevent.
+    marked = nbytes(TRUNCATION_MARKER)
+    return clip_bytes(base, STDOUT_CAP - marked) + TRUNCATION_MARKER
+
+
+def encode(text: str) -> bytes:
+    """UTF-8 bytes, surviving what json.load will hand over.
+
+    `{"custom_instructions": "\ud800"}` parses into a lone surrogate, and
+    plain .encode raises UnicodeEncodeError on it -- which exited 1 and printed
+    NOTHING, losing this hook's only effect without a word. Exactly the class
+    of hole the non-object guard above was added for.
+    """
+    return text.encode("utf-8", errors="replace")
 
 
 def clip_bytes(text: str, limit: int) -> str:
     """Cut to at most [limit] bytes without splitting a character in half."""
-    raw = text.encode("utf-8")[:limit]
-    return raw.decode("utf-8", errors="ignore")
+    return encode(text)[:limit].decode("utf-8", errors="ignore")
 
 
 if __name__ == "__main__":

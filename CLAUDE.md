@@ -143,13 +143,18 @@ produced a run where the test task did no work, and says so, so the next
 sentence cannot be "tests pass". It enforces sequence, not judgement: it knows
 whether the check ran, never whether the code is right.
 
-It decides from gradle's OUTPUT, never from the command. It used to go quiet
-whenever the command mentioned `--rerun-tasks`, which `echo remember
---rerun-tasks; ./gradlew test` switched off without running a thing, and which a
-`&&` chain switched off for its own cached second half. Now every
-`> Task ...:test` line is read with its verdict and the hook is silent if any of
-them did work -- which also stops it crying wolf on a multi-module build, where
-`:core:test UP-TO-DATE` can sit beside an `:app:test` that ran everything.
+It decides from gradle's OUTPUT, never from the command, and it judges each
+gradle invocation in that output separately. Both halves of that took two
+goes. It first went quiet whenever the command mentioned `--rerun-tasks`, which
+`echo remember --rerun-tasks; ./gradlew test` switched off without running a
+thing. Reading the output instead fixed that and stopped it crying wolf on a
+multi-module build -- `:core:test UP-TO-DATE` can sit beside an `:app:test`
+that ran everything -- but reading the output AS ONE opened a worse hole: in
+`./gradlew test --rerun-tasks && ./gradlew test` the genuine first run masked
+the cached second, so the rewrite reintroduced the bug it was written to close,
+and only the case the author happened to test came out right. The output is now
+split on each `BUILD SUCCESSFUL`/`BUILD FAILED` line and a run is phantom when
+it has test task lines and every one of them is a skip verdict.
 
 Incremental compilation can also leave stale test classes that fail with
 `NoSuchMethodError` against code that is actually fine -- `clean` first when a
@@ -218,11 +223,14 @@ is: a median of 94% of the context per event across the 195 compactions on this
 machine, never below 78%. Run `.claude/tools/compaction-cost.py` for the current
 figures rather than quoting these -- the first version of that script reported
 513 records as 513 events, because Claude Code re-appends prior history on
-resume and the same boundary record is then written again, with the same uuid,
-into the SAME file: 8 of the 26 transcripts here repeat their own events, while
-exactly one pair of different files overlaps at all. Events are de-duplicated
-on uuid, globally; sessions are grouped on the uuid of their first event, so a
-whole resumed copy counts once.
+resume and the same boundary record is then written again, with the same uuid.
+Almost all of that repetition is WITHIN one file: 8 of the 26 transcripts here
+repeat their own events, and exactly one pair of different files overlaps at
+all. Events are de-duplicated on uuid, globally. Sessions are grouped by any
+shared event, which is not the same thing: grouping on the FIRST event was
+tried and merged nothing, because the one overlapping pair shares a single
+uuid that is the parent's LAST compaction and the child's first. 26 files,
+25 sessions.
 
 What does NOT need solving: the rules. Claude Code re-reads a project-root
 `CLAUDE.md` from disk after a compaction and puts it back, so a hook that

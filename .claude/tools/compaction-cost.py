@@ -80,7 +80,7 @@ def collect(roots, needle):
         except OSError:
             continue
         first_at = None
-        session_uid = None
+        file_uids = set()
         for i, line in enumerate(lines):
             # Cheap substring test first: these files run to tens of thousands
             # of records and parsing every one takes minutes, not seconds.
@@ -102,8 +102,8 @@ def collect(roots, needle):
             if first_at is None:
                 first_at = i
             uid = rec.get("uuid")
-            if session_uid is None:
-                session_uid = uid
+            if uid:
+                file_uids.add(uid)
             key = uid or f"{f}:{i}"
             events.setdefault(key, {
                 "project": f.parent.name,
@@ -114,23 +114,59 @@ def collect(roots, needle):
             })
         if first_at is not None and lines:
             # The events are de-duplicated on uuid, so this denominator has to
-            # be too, or a de-duplicated numerator sits beside a duplicated
-            # one and "events per session" means nothing. Claude Code
-            # re-appends prior history on resume, so a resumed session is a
-            # second FILE holding the same events -- and its first compaction
-            # carries the same uuid. Group on that, and keep the longest copy,
-            # which is the furthest the session actually got.
+            # be too, or a de-duplicated numerator sits beside a duplicated one
+            # and "events per session" means nothing.
             #
-            # Falls back to the path when a record has no uuid, which keeps
-            # such a file as its own session rather than merging unrelated
-            # ones. Measured in RECORDS: a proxy for "how much of the session",
-            # not a measure of tokens or time.
-            group = session_uid or str(f)
+            # Two files belong to the same session when they share ANY event,
+            # not when they share their FIRST. That was the first attempt, and
+            # the data refutes it: on this machine the one pair of overlapping
+            # files shares a single uuid which is the parent's LAST compaction
+            # and the child's first, so matching on first uuids merged nothing
+            # at all. Union-find below, over every uuid.
+            #
+            # Measured in RECORDS: a proxy for "how much of the session", not
+            # a measure of tokens or time.
             share = 100 * (len(lines) - first_at) // len(lines)
-            prior = per_session.get(group)
-            if prior is None or len(lines) > prior[0]:
-                per_session[group] = (len(lines), share)
-    return events, {k: v[1] for k, v in per_session.items()}, counts
+            per_session[str(f)] = (len(lines), share, file_uids)
+    return events, merge_sessions(per_session), counts
+
+
+def merge_sessions(per_file):
+    """Collapse files that share any event into one session each.
+
+    Claude Code re-appends prior history when a session is resumed or forked,
+    so one session can span several transcript files. Each group keeps the
+    share from its longest file -- the furthest that session actually got.
+    """
+    parent = {}
+
+    def find(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    owner = {}
+    for path, (_, _, uids) in per_file.items():
+        find(path)
+        for u in uids:
+            if u in owner:
+                union(path, owner[u])
+            else:
+                owner[u] = path
+
+    best = {}
+    for path, (nlines, share, _) in per_file.items():
+        root = find(path)
+        if root not in best or nlines > best[root][0]:
+            best[root] = (nlines, share)
+    return {root: share for root, (_, share) in best.items()}
 
 
 def main():
@@ -181,8 +217,14 @@ def main():
         print("\n  Mostly manual: compaction is being managed by hand, which is")
         print("  a strategy, just an unwritten one.")
 
+    # isinstance, not `is not None`: a string token value raised TypeError on
+    # the comparison and took the whole run with it. Claude Code writes ints,
+    # but "parses but is the wrong shape" is the family of bug this file keeps
+    # being bitten by, and the outer isinstance(rec, dict) only covers the
+    # outermost layer of it.
     sized = [(r["pre"], r["post"]) for r in rows
-             if r["pre"] is not None and r["post"] is not None and r["pre"] > 0]
+             if isinstance(r["pre"], int) and isinstance(r["post"], int)
+             and r["pre"] > 0]
     drops = [(a, b) for a, b in sized if b <= a]
     grew = [(a, b) for a, b in sized if b > a]
     if drops:
@@ -203,7 +245,9 @@ def main():
         print("    Compacting a small session is not free: the summary plus the")
         print("    rules reloaded from disk can outweigh what was there.")
 
-    spent = [r["ms"] for r in rows if r["ms"]]
+    # `is not None`, not truthiness, for the same reason as postTokens below:
+    # a durationMs of 0 is a measurement, not a missing value.
+    spent = [r["ms"] for r in rows if isinstance(r["ms"], int)]
     if spent:
         print(f"\n  Time spent compacting: {sum(spent) / 60000:.0f} min"
               f"  (median {statistics.median(spent) / 1000:.0f}s per event)")
@@ -227,7 +271,16 @@ def main():
             # `is None`, not truthiness: postTokens == 0 is a total drop, the
             # largest event there can be, and a truthiness test dropped it from
             # the itemisation while the summary above still counted it.
-            if r["pre"] is None or r["post"] is None or r["pre"] <= 0:
+            if not (isinstance(r["pre"], int) and isinstance(r["post"], int)):
+                continue
+            if r["pre"] <= 0:
+                continue
+            if r["post"] > r["pre"]:
+                # Context GREW. The summary above separates these out, because
+                # folding them in produces a negative "minimum drop" that reads
+                # as a broken script; printing one here would read the same.
+                print(f"    {str(r['trigger']):<9}{r['pre']:>10,}{r['post']:>9,}"
+                      f"{'GREW':>9}")
                 continue
             d = 100 * (r["pre"] - r["post"]) // r["pre"]
             print(f"    {str(r['trigger']):<9}{r['pre']:>10,}{r['post']:>9,}{d:>8}%")
