@@ -31,6 +31,12 @@ data class SuggestionRecord(
     val totalMs: Long,
     val cached: Boolean,
     val truncated: Boolean,
+    /**
+     * Why [truncated] is set, reported separately because the single flag was
+     * read as the line cap alone while it also covered the dedent rule.
+     */
+    val hitLineCap: Boolean = false,
+    val trimmedByDedent: Boolean = false,
 )
 
 /**
@@ -95,6 +101,8 @@ object Telemetry {
             addProperty("total_ms", record.totalMs)
             addProperty("cached", record.cached)
             addProperty("truncated", record.truncated)
+            addProperty("hit_line_cap", record.hitLineCap)
+            addProperty("trimmed_by_dedent", record.trimmedByDedent)
         }
         append(obj)
     }

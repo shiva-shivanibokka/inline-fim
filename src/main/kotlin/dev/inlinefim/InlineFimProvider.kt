@@ -126,6 +126,8 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
                     totalMs = 0,
                     cached = true,
                     truncated = cached.truncated,
+                    hitLineCap = cached.hitLineCap,
+                    trimmedByDedent = cached.trimmedByDedent,
                 )
             )
             return InlineCompletionSingleSuggestion.build {
@@ -206,7 +208,27 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
         val totalMs = (System.nanoTime() - started) / 1_000_000
         val raw = full.toString().trimEnd()
         val trimmed = trimSuggestion(raw, decision.caretIndent, settings.maxLines)
-        val truncated = trimmed.length < raw.length
+
+        // Whether the LINE CAP bound is `newlines >= maxLines` -- the same
+        // condition `takeWhile` above stops on -- not whether trimming removed
+        // characters.
+        //
+        // It was `trimmed.length < raw.length`, which misses the cap whenever
+        // the chunk carrying the maxLines-th newline ends AT that newline:
+        // `trimEnd()` removes it, `raw` is already exactly maxLines lines,
+        // `trimSuggestion` finds nothing to cut, and the flag came back false
+        // although generation had been aborted by the cap. That is the normal
+        // shape once a model streams a newline as its own token, so it became
+        // the common case the moment the early stop was added -- and the
+        // README's "hit the line cap" row draws its headline improvement from
+        // exactly this field. 11 of 27 and 11 of 25 shown suggestions in the
+        // two post-early-stop sessions sit at the cap with the flag clear.
+        //
+        // The two causes are reported separately because the column that
+        // conflated them was read as the line cap alone.
+        val hitLineCap = newlines >= settings.maxLines
+        val trimmedByDedent = trimmed.length < raw.length && !hitLineCap
+        val truncated = hitLineCap || trimmed.length < raw.length
 
         // The model can see the suffix, and sometimes decides the likeliest
         // continuation IS the suffix. Accepting that gives you the line twice.
@@ -217,7 +239,7 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
                 settings.maxLines,
                 settings.maxTokens,
                 settings.silenceEchoOfSuffix,
-                CachedCompletion("", false, SilenceReason.ECHO_OF_SUFFIX),
+                CachedCompletion("", false, silenceReason = SilenceReason.ECHO_OF_SUFFIX),
             )
             Telemetry.silent(SilenceReason.ECHO_OF_SUFFIX, decision.language)
             return InlineCompletionSuggestion.Empty
@@ -229,7 +251,12 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
             settings.maxLines,
             settings.maxTokens,
             settings.silenceEchoOfSuffix,
-            CachedCompletion(trimmed, truncated),
+            CachedCompletion(
+                trimmed,
+                hitLineCap = hitLineCap,
+                trimmedByDedent = trimmedByDedent,
+                truncated = truncated,
+            ),
         )
         if (trimmed.isBlank()) return InlineCompletionSuggestion.Empty
 
@@ -251,6 +278,8 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
                 totalMs = totalMs,
                 cached = false,
                 truncated = truncated,
+                hitLineCap = hitLineCap,
+                trimmedByDedent = trimmedByDedent,
             )
         )
 

@@ -213,6 +213,15 @@ data class CachedCompletion(
     val text: String,
     val truncated: Boolean,
     val silenceReason: SilenceReason? = null,
+    /**
+     * Why [truncated] is set. Reported apart because the single flag was read
+     * as the line cap alone while it also covered the dedent rule, and because
+     * the cap's own detection was wrong -- see InlineFimProvider.
+     *
+     * These sit last so the positional callers above them keep their meaning.
+     */
+    val hitLineCap: Boolean = false,
+    val trimmedByDedent: Boolean = false,
 )
 
 private val cache: MutableMap<CacheKey, CachedCompletion> = Collections.synchronizedMap(

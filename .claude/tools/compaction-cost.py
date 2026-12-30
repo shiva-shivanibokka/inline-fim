@@ -20,11 +20,20 @@ Counting, and why it is not just "every boundary record found":
 
     Claude Code re-appends prior history when a session is resumed or forked, so
     the SAME compaction boundary appears many times -- in one transcript 121
-    records were 16 real events, and 79 uuids recur across different session
-    files entirely. Counting records rather than events overstated the total by
-    2.6x, and the duplication was visible in this script's own output as the
-    same "7,364 -> 17,871" line printed twice before anyone noticed. Events are
-    therefore de-duplicated on uuid, globally.
+    records were 16 real events. Counting records rather than events overstated
+    the total by roughly 2.6x, and the duplication was visible in this script's
+    own output as the same "7,364 -> 17,871" line printed twice before anyone
+    noticed. Events are therefore de-duplicated on uuid, globally.
+
+    Almost all of that repetition is WITHIN a single file. Only a couple of
+    uuids appear in two different files at all. This docstring used to claim
+    "79 uuids recur across different session files entirely", which is wrong by
+    about two orders of magnitude and contradicted CLAUDE.md, which had it
+    right; 79 was most likely the count of uuids that recur inside their own
+    file. No exact figure is quoted now, because this script reads the live
+    transcript directory and every number it describes grows with it -- a count
+    written into a comment here is stale the next time anyone works in this
+    repo. Run the script if you want today's.
 
 Usage:
     python .claude/tools/compaction-cost.py

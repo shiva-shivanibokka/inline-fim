@@ -616,7 +616,8 @@ printed none of them. The script prints them now.
 |---|---|---|---|
 | suggestions shown | 12 | 27 | 25 |
 | **accept rate** | **25.0%** | **55.6%** | **64.0%** |
-| hit the line cap | 83.3% | 33.3% | 32.0% |
+| hit the line cap (as recorded) | 83.3% | 33.3% | 32.0% |
+| hit the line cap (true range) | 83.3% | 33.3–74.1% | 32.0–76.0% |
 | stalls over 1s | 2 of 12 | 6 of 25 | 3 of 23 |
 | worst TTFT | 4689ms | 4952ms | **2260ms** |
 | TTFT p50, excluding stalls | 46ms | 176ms | **62ms** |
@@ -630,11 +631,31 @@ twenty samples an interpolated median reports a latency that nothing took. Four
 of these six figures would move by between 0.5ms and 3ms under
 `statistics.median`.
 
+**The line-cap row is not a measurement in sessions 2 and 3, and the drop in it
+is mostly an artefact.** The `truncated` field it is built from was computed as
+"did trimming remove characters", not "did the cap stop generation". Whenever
+the chunk carrying the fourth newline ended *at* that newline, the flag came
+back clear although the cap had aborted the stream — and that became the normal
+shape the moment the early stop was added, which is the very change this row was
+being read as evidence for. 11 of 27 and 11 of 25 shown suggestions sit at the
+four-line cap with the flag clear; session 1, which predates the early stop,
+has none, because the model always overran and left a partial fifth line to cut.
+
+So the recorded figures are floors. The upper bounds assume every suggestion
+that stopped at exactly four lines was stopped BY the cap, which the recorded
+data cannot distinguish — the truth is somewhere in each range, and the series
+is far flatter than 83% → 33% → 32%. The computation is fixed, and the plugin
+now records `hit_line_cap` and `trimmed_by_dedent` separately, because the one
+flag also covered the dedent rule while the column was read as the cap alone.
+These three sessions are kept as recorded rather than re-derived: they were
+captured by the old code, and no re-run of it exists.
+
 **n is 12, 27 and 25, by the author.** That is not an evaluation and the trend is
 not evidence that the plugin got 2.5x better at writing code. Read it as what it
 is: a record of three bugs being found and fixed, where the accept rate is the
-least reliable column and the line-cap and stall columns are the ones that
-actually moved for mechanical reasons.
+least reliable column, the line-cap column is partly an artefact of its own
+instrument (above), and the stall and latency columns are the ones that moved
+for reasons the data supports.
 
 What each session found:
 
