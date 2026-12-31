@@ -20,11 +20,13 @@ Half of this rule is testable, and tested. `CancellationTest` stands up a stub
 HTTP server and watches from the server's side: it streams slowly, cancels
 part-way, and fails if the server got to finish. Know what it covers:
 
-- **`FimEngine.stream` only.** Nothing in `src/test/` touches
+- **`FimEngine.stream` only.** Nothing in `src/test/` EXECUTES
   `InlineFimProvider`. Its `catch` chain and its `takeWhile` are not exercised by
   any test, so letting `catch (e: Exception)` swallow a `CancellationException`
-  in the provider leaves all 41 tests green while Rule 1 is broken. That half is
-  a review-time check, like Rule 2.
+  in the provider leaves all 48 tests green while Rule 1 is broken. That half is
+  a review-time check, like Rule 2. `CacheKeyCoverageTest` now READS the
+  provider's source -- the gate's position, and whether its cache calls are
+  named -- which is a different thing from running it and does not soften this.
 - **Two of the three watch the server; know which is which.** The first asserts
   the server never finished streaming. The third asserts both that cancelling
   returned in milliseconds and that the server later found the connection dead.
@@ -55,7 +57,7 @@ new place source text can now come to rest in.
 | Path | What is in it |
 | --- | --- |
 | `src/main/kotlin/dev/inlinefim/` | Six files. `FimEngine` (prompt, HTTP, cache), `InlineFimProvider` (platform entry point), `Silence` (when to say nothing), `FimSettings` (state and UI), `Telemetry`, `FimWarmup` |
-| `src/test/kotlin/dev/inlinefim/` | 41 tests, all offline. Five of them run against a stub `HttpServer` on an ephemeral port; the other 36 are pure unit tests |
+| `src/test/kotlin/dev/inlinefim/` | 48 tests, all offline. Five run against a stub `HttpServer` on an ephemeral port (`CancellationTest`, `OllamaErrorTest`); the other 43 are pure unit tests. `CacheKeyCoverageTest` (6) reads the source rather than exercising the plugin -- see below |
 | `bench/` | Five Python scripts, measurement only -- not shipped, not on the plugin's classpath. Plus `bench/sessions/`: three committed `.jsonl` telemetry captures from 11 Sep 2026, which `accept_rate.py` reads. **Those files are where the README's real-use numbers come from** -- re-deriving one means reading them, not re-running Ollama. They are also the standing evidence for Rule 2: shapes and timings, no source text |
 | `.github/workflows/build.yml` | Tests, configuration check, packaging |
 | `.claude/` | `skills/measure-it` (which benchmark answers which question, and how to read it), `skills/add-a-silence-rule` (the seven places a rule touches), `agents/mutation-check` and `agents/doc-drift` (below), `tools/compaction-cost.py` (what compaction costs, measured from this machine's session history -- NOT a plugin benchmark), `settings.json` wiring the hooks up, and the two hooks themselves |
@@ -200,12 +202,20 @@ laptop with one user, who is also the author. The four-line suggestion cap and
 the context window sizes are reasoned, not optimised. Say which is which. Do not
 turn a reasoned default into a measured one by describing it confidently.
 
-The completion cache key must contain every setting that can change what is
-stored or shown. `maxTokens` and `silenceEchoOfSuffix` were missing from it for
-months; both presented as the setting being ignored. There is now a test per
-setting in `FimContextTest`'s cache section. **Add a setting that affects the
-output, add a test there** -- the comment on `CacheKey` was confidently wrong
-precisely because it reasoned about the key instead of testing it.
+The completion cache key must contain every INPUT that can change what is
+stored or shown. It said "every setting" until an audit that enumerated the
+settings reported the key complete and correct while `caretIndent` -- a
+per-request value, not a setting -- was missing from it. What is cached is the
+TRIMMED completion, so anything the trim reads is part of the identity of the
+thing being cached, whether or not a user can see it in Settings.
+
+`maxTokens` and `silenceEchoOfSuffix` were missing for months; both presented
+as the setting being ignored. `caretIndent` presented as a suggestion trimmed
+to the wrong indentation. There is a test per setting in `FimContextTest`'s
+cache section, plus one for the indent. **Add anything that affects the output,
+add a test there** -- the comment on `CacheKey` was confidently wrong precisely
+because it reasoned about the key instead of testing it, and the rule above was
+wrong for the same reason: it described the inputs someone had thought of.
 
 ## How we work on this
 
@@ -274,6 +284,68 @@ compacted three times, all automatic, where it would have fired exactly never,
 against roughly 140 manual compactions in the same history that it would have
 interrupted. A guard that misses every case it was built for and taxes the rest is
 not worth its round trip.
+
+## What it remembers, and what it re-reads
+
+Two different things get called "context" around this plugin.
+
+**Re-read every request:** the document text, the caret offset, the PSI tree,
+and a `snapshot()` of the settings taken on the first line of
+`getSuggestionDebounced`. Every settings read *below that line* then agrees
+with every other one, however the user edits Settings while the request is in
+flight. Not every read in the request: `getDebounceDelay` runs earlier and
+reads the live object, which is harmless -- it only decides how long to wait.
+
+**Remembered across keystrokes:** completions, in an LRU keyed by
+`CacheKey(ctx, model, maxLines, maxTokens, silenceEchoOfSuffix, caretIndent)`.
+Which settings belong in it, and the one rule that caches a negative, are
+`.claude/skills/add-a-silence-rule`.
+
+The thing worth reading twice is `caretIndent`, because of how it got there.
+The cache stores the **trimmed** completion, not the model's output, and
+`trimSuggestion` breaks on the first fresh line indented less than the caret.
+So anything the trim reads is part of the identity of what is cached.
+`caretIndent` is computed from the document, belongs to no setting, and sat
+outside the key until an adversarial review went looking past the settings
+list. `buildContext` keeps a MID-LINE prefix start whenever snapping forward
+would reach or cross the caret, so once the caret's column exceeds
+`prefixChars` the line's indentation is outside the window entirely and `ctx`
+cannot imply it. Two carets on lines indented 8 and 2 produced an equal
+`FimContext`, shared one entry, and the suggestion came back trimmed to
+someone else's indentation. Not a stale suggestion -- a wrongly-trimmed one.
+
+`FimContextTest.equal context with a different caret indent must not share an
+entry` is that case, and it failed before the fix.
+
+**The ordering invariant:** the silence gate is evaluated and returned on
+before the cache is consulted. That is what makes it safe for the five
+editor-state rules to stay out of the key. `add-a-silence-rule` says as much in
+substance, phrased around generation rather than the lookup; the sharper form
+is that a gate the cache can skip is a broken product, not a slow one --
+switching a rule ON would silently stop working wherever the cache is warm.
+
+What `CacheKeyCoverageTest` adds, stated narrowly:
+
+- **enumeration completeness** -- a brand-new settings field, forgotten
+  entirely, rather than a known one dropped from the key;
+- **the ordering invariant**, which had no test at all;
+- **non-setting inputs** such as `caretIndent`, which a settings-only audit
+  cannot see;
+- **named arguments** at the provider's three cache call sites, since the key
+  now has three consecutive `Int`s and a swapped pair compiles.
+
+What it does NOT add is coverage of the per-setting cases: `FimContextTest`
+already fails if `model`, `maxLines`, `maxTokens` or `silenceEchoOfSuffix`
+leaves the key, and `SettingsSnapshotTest` already fails on a field missing
+from `snapshot()`. An earlier draft of this section claimed the guidance had
+nothing that fails when it is not followed. That was wrong, and measurably so:
+dropping `maxLines` from the key fails `FimContextTest` as well as the new
+test.
+
+It reads the source to do its work, which is blunt and worth stating: it checks
+the code is written the way these reasons claim, not that the built plugin
+behaves that way. Standing up an `InlineCompletionRequest` with a document and
+a PSI file is what this suite deliberately avoids.
 
 ## One fix the tests cannot reach
 

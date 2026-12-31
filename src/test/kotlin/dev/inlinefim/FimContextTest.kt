@@ -87,23 +87,72 @@ class FimContextTest {
     fun `changing the model does not serve the previous model's completion`() {
         clearCompletionCache()
         val ctx = FimContext("def f():\n    ", "\n")
-        cacheCompletion(ctx, "model-a", 4, 128, true, CachedCompletion("return 1", false))
+        cacheCompletion(ctx, "model-a", 4, 128, true, 0, CachedCompletion("return 1", false))
 
-        assertEquals("return 1", cachedCompletion(ctx, "model-a", 4, 128, true)?.text)
-        assertNull("a different model must miss", cachedCompletion(ctx, "model-b", 4, 128, true))
+        assertEquals("return 1", cachedCompletion(ctx, "model-a", 4, 128, true, 0)?.text)
+        assertNull("a different model must miss", cachedCompletion(ctx, "model-b", 4, 128, true, 0))
     }
 
     @Test
     fun `changing the line cap does not serve the previous cap's completion`() {
         clearCompletionCache()
         val ctx = FimContext("def f():\n    ", "\n")
-        cacheCompletion(ctx, "model-a", 4, 128, true, CachedCompletion("a\nb\nc\nd", true))
+        cacheCompletion(ctx, "model-a", 4, 128, true, 0, CachedCompletion("a\nb\nc\nd", true))
 
-        assertNull("a different line cap must miss", cachedCompletion(ctx, "model-a", 2, 128, true))
+        assertNull("a different line cap must miss", cachedCompletion(ctx, "model-a", 2, 128, true, 0))
 
         // And it must still HIT at the cap it was stored under. Without this the
         // test passes against a cache that never hits anything.
-        assertEquals("a\nb\nc\nd", cachedCompletion(ctx, "model-a", 4, 128, true)?.text)
+        assertEquals("a\nb\nc\nd", cachedCompletion(ctx, "model-a", 4, 128, true, 0)?.text)
+    }
+
+    @Test
+    fun `equal context with a different caret indent must not share an entry`() {
+        clearCompletionCache()
+
+        // The prefix window starts MID-LINE whenever the caret's column exceeds
+        // prefixChars: buildContext keeps the raw bound rather than snapping
+        // past the caret. The caret line's leading whitespace is then outside
+        // the window entirely, so two carets on differently-indented lines can
+        // produce the SAME FimContext.
+        val deep = "    foo\n        bar12345"
+        val shallow = "xyz\n  bar12345"
+
+        val ctxDeep = buildContext(deep, deep.length, 5, 5)
+        val ctxShallow = buildContext(shallow, shallow.length, 5, 5)
+        assertEquals(
+            "the premise of this test: the two windows are indistinguishable",
+            ctxDeep,
+            ctxShallow,
+        )
+        assertNotEquals(
+            "but the caret indents differ",
+            caretIndent(deep, deep.length),
+            caretIndent(shallow, shallow.length),
+        )
+
+        // What gets stored is `trimmed`, and trimSuggestion breaks a line whose
+        // indent is less than caretIndent. So the SAME model output becomes two
+        // different completions, and sharing one entry serves the wrong one --
+        // not a stale suggestion, a wrongly-trimmed one.
+        cacheCompletion(
+            ctxDeep,
+            "model-a",
+            4,
+            128,
+            true,
+            caretIndent(deep, deep.length),
+            CachedCompletion("kept\n    also-kept", false),
+        )
+        assertNull(
+            "a different caret indent must miss",
+            cachedCompletion(ctxShallow, "model-a", 4, 128, true, caretIndent(shallow, shallow.length)),
+        )
+        assertEquals(
+            "and it must still hit at the indent it was stored under",
+            "kept\n    also-kept",
+            cachedCompletion(ctxDeep, "model-a", 4, 128, true, caretIndent(deep, deep.length))?.text,
+        )
     }
 
     @Test
@@ -113,9 +162,9 @@ class FimContextTest {
         // silently understate it.
         clearCompletionCache()
         val ctx = FimContext("x", "y")
-        cacheCompletion(ctx, "m", 4, 128, true, CachedCompletion("a\nb", true))
+        cacheCompletion(ctx, "m", 4, 128, true, 0, CachedCompletion("a\nb", true))
 
-        assertEquals(true, cachedCompletion(ctx, "m", 4, 128, true)?.truncated)
+        assertEquals(true, cachedCompletion(ctx, "m", 4, 128, true, 0)?.truncated)
     }
 
     @Test
@@ -125,17 +174,17 @@ class FimContextTest {
         // setting doing nothing.
         clearCompletionCache()
         val ctx = FimContext("def f():\n    ", "\n")
-        cacheCompletion(ctx, "m", 4, 128, true, CachedCompletion("return 1", false))
+        cacheCompletion(ctx, "m", 4, 128, true, 0, CachedCompletion("return 1", false))
 
-        assertNull("a different token cap must miss", cachedCompletion(ctx, "m", 4, 512, true))
+        assertNull("a different token cap must miss", cachedCompletion(ctx, "m", 4, 512, true, 0))
 
         // The other half: a completion stored at the NEW cap must come back. A
         // cache that answers null whenever maxTokens != 128 would satisfy the
         // miss assertion above and silently stop caching for any user who
         // changes this setting -- every keystroke re-querying Ollama, which is
         // the regression the cache exists to prevent.
-        cacheCompletion(ctx, "m", 4, 512, true, CachedCompletion("return 2", false))
-        assertEquals("return 2", cachedCompletion(ctx, "m", 4, 512, true)?.text)
+        cacheCompletion(ctx, "m", 4, 512, true, 0, CachedCompletion("return 2", false))
+        assertEquals("return 2", cachedCompletion(ctx, "m", 4, 512, true, 0)?.text)
     }
 
     @Test
@@ -147,18 +196,18 @@ class FimContextTest {
         // out or the IDE restarted. The user sees a setting that does nothing.
         clearCompletionCache()
         val ctx = FimContext("def f():\n    ", "\n")
-        cacheCompletion(ctx, "m", 4, 128, true, CachedCompletion("", false))
+        cacheCompletion(ctx, "m", 4, 128, true, 0, CachedCompletion("", false))
 
         assertNull(
             "with the rule off, the suppression cached while it was on must miss",
-            cachedCompletion(ctx, "m", 4, 128, false),
+            cachedCompletion(ctx, "m", 4, 128, false, 0),
         )
 
         // And with the rule off, the cache must still work. Returning null for
         // every lookup where the toggle is off would pass the assertion above
         // while disabling caching entirely for anyone who unticks the box.
-        cacheCompletion(ctx, "m", 4, 128, false, CachedCompletion("return 3", false))
-        assertEquals("return 3", cachedCompletion(ctx, "m", 4, 128, false)?.text)
+        cacheCompletion(ctx, "m", 4, 128, false, 0, CachedCompletion("return 3", false))
+        assertEquals("return 3", cachedCompletion(ctx, "m", 4, 128, false, 0)?.text)
     }
 
     @Test
@@ -288,8 +337,8 @@ class FimContextTest {
         clearCompletionCache()
         val ctx = buildContext("fun a() {\n    return 1\n}\n", 14)
 
-        cacheCompletion(ctx, "m", 4, 128, true, CachedCompletion("", false, SilenceReason.ECHO_OF_SUFFIX))
-        val echoed = cachedCompletion(ctx, "m", 4, 128, true)
+        cacheCompletion(ctx, "m", 4, 128, true, 0, CachedCompletion("", false, SilenceReason.ECHO_OF_SUFFIX))
+        val echoed = cachedCompletion(ctx, "m", 4, 128, true, 0)
 
         assertEquals("", echoed?.text)
         assertEquals(SilenceReason.ECHO_OF_SUFFIX, echoed?.silenceReason)
@@ -297,7 +346,7 @@ class FimContextTest {
         // And an entry stored without a reason keeps none, rather than defaulting
         // to one and inventing an echo that never happened.
         clearCompletionCache()
-        cacheCompletion(ctx, "m", 4, 128, true, CachedCompletion("", false))
-        assertNull("a blank with no reason must not acquire one", cachedCompletion(ctx, "m", 4, 128, true)?.silenceReason)
+        cacheCompletion(ctx, "m", 4, 128, true, 0, CachedCompletion("", false))
+        assertNull("a blank with no reason must not acquire one", cachedCompletion(ctx, "m", 4, 128, true, 0)?.silenceReason)
     }
 }

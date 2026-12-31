@@ -192,6 +192,27 @@ private data class CacheKey(
     val maxLines: Int,
     val maxTokens: Int,
     val silenceEchoOfSuffix: Boolean,
+    /**
+     * The indentation of the caret's own line, which is NOT derivable from
+     * [ctx] and is not a setting -- which is how it stayed out of this key
+     * until an adversarial review went looking one level further out.
+     *
+     * What gets stored is the TRIMMED completion, and `trimSuggestion` breaks
+     * on the first fresh line indented less than the caret. Change the indent
+     * and the same model output becomes a different completion.
+     *
+     * `ctx` does not imply it. `buildContext` keeps a MID-LINE prefix start
+     * whenever snapping forward would reach or cross the caret, so once the
+     * caret's column exceeds `prefixChars` the line's leading whitespace is
+     * outside the window altogether. Proven, not argued:
+     * `FimContextTest.equal context with a different caret indent must not
+     * share an entry` builds two documents indented 8 and 2 that yield an
+     * equal FimContext, and failed on this line before it existed.
+     *
+     * Not a staleness bug -- a wrongly-trimmed one. The user sees a suggestion
+     * cut at someone else's indentation, or not cut where it should have been.
+     */
+    val caretIndent: Int,
 )
 
 /**
@@ -237,7 +258,9 @@ fun cachedCompletion(
     maxLines: Int,
     maxTokens: Int,
     silenceEchoOfSuffix: Boolean,
-): CachedCompletion? = cache[CacheKey(ctx, model, maxLines, maxTokens, silenceEchoOfSuffix)]
+    caretIndent: Int,
+): CachedCompletion? =
+    cache[CacheKey(ctx, model, maxLines, maxTokens, silenceEchoOfSuffix, caretIndent)]
 
 fun cacheCompletion(
     ctx: FimContext,
@@ -245,9 +268,10 @@ fun cacheCompletion(
     maxLines: Int,
     maxTokens: Int,
     silenceEchoOfSuffix: Boolean,
+    caretIndent: Int,
     completion: CachedCompletion,
 ) {
-    cache[CacheKey(ctx, model, maxLines, maxTokens, silenceEchoOfSuffix)] = completion
+    cache[CacheKey(ctx, model, maxLines, maxTokens, silenceEchoOfSuffix, caretIndent)] = completion
 }
 
 /** Test seam: the LRU is process-wide, so tests must be able to start from empty. */

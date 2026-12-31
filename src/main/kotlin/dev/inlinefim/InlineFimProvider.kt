@@ -98,12 +98,20 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
 
         val ctx = decision.ctx
 
+        // Named, not positional. The key now carries three consecutive Int
+        // parameters -- maxLines, maxTokens, caretIndent -- so a swapped pair
+        // compiles, type-checks, and makes the store and the lookup disagree:
+        // either the cache never hits, or it hands back an entry computed under
+        // a different cap. No test in this suite would catch it, because the
+        // cache tests call these functions directly and never come through the
+        // provider. Naming them is cheaper than detecting it.
         cachedCompletion(
-            ctx,
-            settings.model,
-            settings.maxLines,
-            settings.maxTokens,
-            settings.silenceEchoOfSuffix,
+            ctx = ctx,
+            model = settings.model,
+            maxLines = settings.maxLines,
+            maxTokens = settings.maxTokens,
+            silenceEchoOfSuffix = settings.silenceEchoOfSuffix,
+            caretIndent = decision.caretIndent,
         )?.let { cached ->
             if (cached.text.isBlank()) {
                 // Served from cache, so the live path never ran and never logged.
@@ -234,24 +242,26 @@ class InlineFimProvider : DebouncedInlineCompletionProvider() {
         // continuation IS the suffix. Accepting that gives you the line twice.
         if (settings.silenceEchoOfSuffix && isEchoOfSuffix(trimmed, ctx.suffix)) {
             cacheCompletion(
-                ctx,
-                settings.model,
-                settings.maxLines,
-                settings.maxTokens,
-                settings.silenceEchoOfSuffix,
-                CachedCompletion("", false, silenceReason = SilenceReason.ECHO_OF_SUFFIX),
+                ctx = ctx,
+                model = settings.model,
+                maxLines = settings.maxLines,
+                maxTokens = settings.maxTokens,
+                silenceEchoOfSuffix = settings.silenceEchoOfSuffix,
+                caretIndent = decision.caretIndent,
+                completion = CachedCompletion("", false, silenceReason = SilenceReason.ECHO_OF_SUFFIX),
             )
             Telemetry.silent(SilenceReason.ECHO_OF_SUFFIX, decision.language)
             return InlineCompletionSuggestion.Empty
         }
 
         cacheCompletion(
-            ctx,
-            settings.model,
-            settings.maxLines,
-            settings.maxTokens,
-            settings.silenceEchoOfSuffix,
-            CachedCompletion(
+            ctx = ctx,
+            model = settings.model,
+            maxLines = settings.maxLines,
+            maxTokens = settings.maxTokens,
+            silenceEchoOfSuffix = settings.silenceEchoOfSuffix,
+            caretIndent = decision.caretIndent,
+            completion = CachedCompletion(
                 trimmed,
                 hitLineCap = hitLineCap,
                 trimmedByDedent = trimmedByDedent,
