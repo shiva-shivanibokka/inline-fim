@@ -23,7 +23,7 @@ part-way, and fails if the server got to finish. Know what it covers:
 - **`FimEngine.stream` only.** Nothing in `src/test/` EXECUTES
   `InlineFimProvider`. Its `catch` chain and its `takeWhile` are not exercised by
   any test, so letting `catch (e: Exception)` swallow a `CancellationException`
-  in the provider leaves all 49 tests green while Rule 1 is broken. That half is
+  in the provider leaves all 50 tests green while Rule 1 is broken. That half is
   a review-time check, like Rule 2. `CacheKeyCoverageTest` now READS the
   provider's source -- the gate's position, and whether its cache calls are
   named -- which is a different thing from running it and does not soften this.
@@ -57,10 +57,10 @@ new place source text can now come to rest in.
 | Path | What is in it |
 | --- | --- |
 | `src/main/kotlin/dev/inlinefim/` | Six files. `FimEngine` (prompt, HTTP, cache), `InlineFimProvider` (platform entry point), `Silence` (when to say nothing), `FimSettings` (state and UI), `Telemetry`, `FimWarmup` |
-| `src/test/kotlin/dev/inlinefim/` | 49 tests, all offline. Five run against a stub `HttpServer` on an ephemeral port (`CancellationTest`, `OllamaErrorTest`); the other 44 are pure unit tests. `CacheKeyCoverageTest` (7) reads the source rather than exercising the plugin -- see below |
+| `src/test/kotlin/dev/inlinefim/` | 50 tests, all offline. Five run against a stub `HttpServer` on an ephemeral port (`CancellationTest`, `OllamaErrorTest`); the other 45 are pure unit tests. `CacheKeyCoverageTest` (8) reads the source rather than exercising the plugin -- see below |
 | `bench/` | Five Python scripts, measurement only -- not shipped, not on the plugin's classpath. Plus `bench/sessions/`: three committed `.jsonl` telemetry captures from 11 Sep 2026, which `accept_rate.py` reads. **Those files are where the README's real-use numbers come from** -- re-deriving one means reading them, not re-running Ollama. They are also the standing evidence for Rule 2: shapes and timings, no source text |
 | `.github/workflows/build.yml` | Tests, configuration check, packaging |
-| `.claude/` | `skills/measure-it` (which benchmark answers which question, and how to read it), `skills/add-a-silence-rule` (the seven places a rule touches), `agents/mutation-check` and `agents/doc-drift` (below), `tools/compaction-cost.py` (what compaction costs, measured from this machine's session history -- NOT a plugin benchmark), `settings.json` wiring the hooks up, and the two hooks themselves |
+| `.claude/` | `skills/measure-it` (which benchmark answers which question, and how to read it), `skills/add-a-silence-rule` (the eight places a rule touches), `agents/mutation-check` and `agents/doc-drift` (below), `tools/compaction-cost.py` (what compaction costs, measured from this machine's session history -- NOT a plugin benchmark), `settings.json` wiring the hooks up, and the two hooks themselves |
 
 ## Things not to tidy up
 
@@ -192,7 +192,7 @@ failure makes no sense.
 ```
 ollama pull qwen2.5-coder:1.5b-base
 
-./gradlew clean test --rerun-tasks            # the one that really runs them: ~80s, no Ollama needed
+./gradlew test --rerun                        # the one that really runs them: ~24s, no Ollama needed
 ./gradlew test                                # fast, but trust it only if nothing changed
 ./gradlew verifyPluginProjectConfiguration    # cheap, run it before pushing
 ./gradlew runIde                              # sandbox IDE with the plugin loaded

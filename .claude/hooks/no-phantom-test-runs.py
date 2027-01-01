@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PostToolUse guard: a test run that executed nothing is not evidence.
 
-CLAUDE.md asks for --rerun-tasks. This exists because asking does not work.
+CLAUDE.md asks for --rerun. This exists because asking does not work.
 
 gradle.properties turns on both the configuration cache and the build cache, so
 `./gradlew test` on an unchanged tree prints

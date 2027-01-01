@@ -114,7 +114,7 @@ git clone https://github.com/shiva-shivanibokka/inline-fim
 cd inline-fim
 
 ./gradlew runIde        # sandbox IDE with the plugin loaded
-./gradlew test --rerun  # 49 tests, no Ollama needed, no network
+./gradlew test --rerun  # 50 tests, no Ollama needed, no network
 ./gradlew buildPlugin   # -> build/distributions/inline-fim-0.1.0.zip
 ```
 
@@ -657,6 +657,19 @@ prints *not recorded* for these three files because they were captured before
 the fields existed. A 0 there would read as "the cap was never hit", which is a
 claim; absence is not. Replacing this row with a figure needs one fresh
 `./gradlew runIde` session, nothing more.
+
+That sentence was false for a day, and the way it was false is the reason this
+section exists. The first version of the split read `hitLineCap` — the Kotlin
+field name — while `Telemetry.kt` writes `hit_line_cap`, as it writes
+`prefix_chars` and `ttft_ms` and every other key in the file. So the split could
+never fire on any capture, and what it printed instead was *not recorded*: the
+exact words it prints when there is genuinely nothing to report. The commit that
+added it said the gap was closed, the script ran clean, and the test that
+guarded it passed, because both fields did reach telemetry — the test checked
+that, not the spelling. A reader and a writer that disagree on a name fail by
+going quiet, and quiet is what success looks like here. `CacheKeyCoverageTest`
+now takes the JSON key out of `Telemetry.kt` and requires `accept_rate.py` to
+mention that exact string, so a rename on either side is red.
 
 **The line-cap row is not a measurement in sessions 2 and 3, and the drop in it
 is mostly an artefact.** The `truncated` field it is built from was computed as

@@ -1,5 +1,6 @@
 package dev.inlinefim
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -309,16 +310,34 @@ class CacheKeyCoverageTest {
         val cap = Regex("""val hitLineCap = (.+)""").find(text)
         assertTrue("hitLineCap is no longer derived in the provider", cap != null)
 
-        val dedent = Regex("""val trimmedByDedent = (.+)""").find(text)
+        // Compare the WHOLE expression against the one expression that is
+        // correct, on whitespace-normalised source. The first version of this
+        // assertion only asked whether the line contained the literal
+        // "!hitLineCap", which is a substring check wearing a semantic check's
+        // error message: changing the derivation to
+        //     (trimmed.length < raw.length && !hitLineCap) || hitLineCap
+        // destroys exclusivity outright and still passes, because the literal
+        // survives. Reformatting the same expression across two lines, which
+        // changes nothing, made it fail. Exactly backwards, in both directions.
+        //
+        // Normalising first is what lets the check be exact without being
+        // brittle: a reformat collapses to the same string, and any change to
+        // what is actually computed does not.
+        val flat = text.replace(Regex("""\s+"""), " ")
+        val dedent = Regex("""val trimmedByDedent = ([^\n]*?)(?: val | if | return |\})""")
+            .find(flat)
         assertTrue("trimmedByDedent is no longer derived in the provider", dedent != null)
 
-        assertTrue(
-            "trimmedByDedent no longer excludes the line-cap case. " +
-                "accept_rate.py reports the two as a split of the truncated " +
-                "records; if both can be true at once that split double-counts " +
-                "and the README's 'true range' row can never be replaced by a " +
-                "figure. Found: ${dedent!!.groupValues[1]}",
-            dedent.groupValues[1].contains("!hitLineCap"),
+        assertEquals(
+            "trimmedByDedent's derivation changed. accept_rate.py reports the " +
+                "two reasons as a split of the truncated records; if both can " +
+                "be true at once that split double-counts, and if neither can " +
+                "it accounts for nothing. Either way the README's 'true range' " +
+                "row can never honestly be replaced by a figure. If this change " +
+                "is deliberate, update accept_rate.py's split and this string " +
+                "together -- not this string alone.",
+            "trimmed.length < raw.length && !hitLineCap",
+            dedent!!.groupValues[1].trim(),
         )
 
         // And both have to reach the record, or the split is of nothing.
@@ -326,6 +345,45 @@ class CacheKeyCoverageTest {
             assertTrue(
                 "$field is computed and never written to telemetry",
                 Regex("""$field = $field""").containsMatchIn(text),
+            )
+        }
+    }
+
+    /**
+     * The reader and the writer have to agree on the key, or the split is
+     * unreachable and says so in the words of a capture that predates it.
+     *
+     * This is the defect that sat in the repo for one commit: `Telemetry.kt`
+     * writes `hit_line_cap`, matching every other key in the JSONL, and
+     * `accept_rate.py` read `hitLineCap`, matching the Kotlin field. Neither
+     * file was wrong on its own. The test above passed, because both fields
+     * reach telemetry. The script ran clean, because a missing key is exactly
+     * what a pre-fields capture looks like. Nothing was red.
+     *
+     * So: take the JSON names out of the Kotlin and require the Python to read
+     * those, spelled the same way. A rename on either side now fails here.
+     */
+    @Test
+    fun `the bench script reads the telemetry keys as telemetry writes them`() {
+        val telemetry = source("src/main/kotlin/dev/inlinefim/Telemetry.kt")
+        val script = source("bench/accept_rate.py")
+
+        for (field in listOf("hitLineCap", "trimmedByDedent")) {
+            val written = Regex("""addProperty\("([a-z_]+)", record\.$field\)""")
+                .find(telemetry)
+            assertTrue(
+                "$field is no longer written to telemetry by addProperty, so " +
+                    "this test cannot tell what name the script should read.",
+                written != null,
+            )
+            val key = written!!.groupValues[1]
+            assertTrue(
+                "Telemetry.kt writes record.$field as \"$key\", and " +
+                    "bench/accept_rate.py never mentions \"$key\". The script " +
+                    "reads some other spelling, so its cap-vs-dedent split can " +
+                    "never fire -- and it will report \"not recorded\", which " +
+                    "is indistinguishable from having nothing to report.",
+                script.contains("\"$key\""),
             )
         }
     }

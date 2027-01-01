@@ -32,7 +32,9 @@ def pct(values, p):
     .5 tie to even, so n=10 gives the upper middle and n=12 the lower.
 
     Four of the README's six "excluding stalls" figures would shift by 0.5 to
-    3ms under statistics.median. They are published under this convention;
+    4ms under statistics.median (re-derived 2026-12-31 by importing this
+    module's own pct(); the 3ms that stood here was computed by a check that
+    retyped the stall filter instead of importing it, and got 1.5ms). They are published under this convention;
     changing it silently would move numbers that are quoted as measurements.
     Note also that p95 IS the maximum for any n up to 20, so those two columns
     are not independent on a session this small.
@@ -160,29 +162,43 @@ def main():
 
         # `truncated` conflates two different things: hitting the line cap, and
         # being cut at a dedent. The README carries a "true range" row for that
-        # reason. `hitLineCap` and `trimmedByDedent` were added to the record to
-        # settle it -- and then nothing read them, here or anywhere, so the
+        # reason. `hit_line_cap` and `trimmed_by_dedent` were added to the record
+        # to settle it -- and then nothing read them, here or anywhere, so the
         # ambiguity stayed in the README while the data to resolve it was being
         # written every request. A field measured and never consumed is the same
         # defect as a figure with no provenance, from the other end.
         #
-        # Printed only when the records carry it. Sessions captured before the
-        # fields existed get "not recorded", never 0 -- a zero here would read
-        # as "the cap was never hit", which is a claim, and absence is not.
-        with_split = [r for r in trunc if "hitLineCap" in r]
-        if not trunc:
-            pass
-        elif not with_split:
+        # THE KEYS ARE snake_case. The first version of this block read
+        # `hitLineCap`, the Kotlin field name, while Telemetry.kt writes
+        # `hit_line_cap` (as it writes `prefix_chars`, `ttft_ms` -- every key in
+        # the file). So it printed "not recorded" for every capture, including
+        # ones carrying the fields, and the commit that added it claimed the gap
+        # was closed. A reader and a writer that disagree on a name fail by
+        # reporting nothing, which reads exactly like having nothing to report.
+        #
+        # Both fields are required, not either. Keying on one of them lets a
+        # record that carries `hit_line_cap` alone print "cut at a dedent: 0",
+        # and a hard zero for a field that was never written is the claim this
+        # whole block exists to avoid making.
+        SPLIT_FIELDS = ("hit_line_cap", "trimmed_by_dedent")
+        with_split = [r for r in trunc if all(f in r for f in SPLIT_FIELDS)]
+        if not with_split:
             print("  of those, cap vs dedent: not recorded "
-                  "(these captures predate hitLineCap/trimmedByDedent)")
+                  "(these captures predate hit_line_cap/trimmed_by_dedent)")
         else:
-            cap = sum(1 for r in with_split if r.get("hitLineCap"))
-            dedent = sum(1 for r in with_split if r.get("trimmedByDedent"))
+            cap = sum(1 for r in with_split if r.get("hit_line_cap"))
+            dedent = sum(1 for r in with_split if r.get("trimmed_by_dedent"))
             print(f"  of those, hit the line cap : {cap} / {len(with_split)}")
             print(f"  of those, cut at a dedent  : {dedent} / {len(with_split)}")
+            if cap + dedent != len(with_split):
+                # The two are meant to be exclusive and exhaustive over the
+                # truncated set; if they are not, say so rather than letting the
+                # two lines above imply a split that does not add up.
+                print(f"    (the two do not add to {len(with_split)}: the "
+                      f"provider's exclusivity rule has changed)")
             if len(with_split) < len(trunc):
                 print(f"    ({len(trunc) - len(with_split)} truncated records "
-                      f"carry neither field and are not counted above)")
+                      f"do not carry both fields and are not counted above)")
 
     if shown:
         lines = [r.get("suggestion_lines", 0) for r in shown]
