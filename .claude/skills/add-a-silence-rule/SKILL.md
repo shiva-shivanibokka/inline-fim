@@ -1,12 +1,16 @@
 ---
 name: add-a-silence-rule
-description: Add, change or remove a rule that keeps inline-fim quiet. Use when the plugin suggests somewhere it should not, when someone asks to suppress completions in a particular situation, or when adding a toggle to the "Stay silent when" settings group. Covers SilenceReason, Silence.kt, the settings toggle, the snapshot, the UI row, tests and the cache key.
+description: Add, change or remove a rule that keeps inline-fim quiet. Use when the plugin suggests somewhere it should not, when someone asks to suppress completions in a particular situation, or when adding a toggle to the "Stay silent when" settings group. Covers SilenceReason, Silence.kt, the settings toggle, the snapshot, the UI row, tests, the cache key and CacheKeyCoverageTest's exemption list.
 ---
 
 # Add a silence rule
 
-Six rules exist. Adding a seventh touches seven places, and two of them are easy
-to miss in a way that produces a bug nobody traces back to this change.
+Six rules exist. Adding a seventh touches **eight** places, and three of them are
+easy to miss in a way that produces a bug nobody traces back to this change.
+
+This said "seven places" until a reviewer followed it literally and the build went
+red on the eighth. That is the failure mode a skill has: it is read instead of the
+code, so a step it omits is a step that does not happen.
 
 Knowing when **not** to suggest is the product. A tool that suggests constantly
 gets uninstalled; one that never suggests gets uninstalled faster. So a new rule
@@ -24,7 +28,7 @@ Prefer a text rule. PSI is accurate but costs a parse on every keystroke, and
 `psiSilenceReason` already bails out early when both of its toggles are off --
 keep that pattern, so a user who disables the PSI rules pays nothing.
 
-## The seven places
+## The eight places
 
 1. **`SilenceReason`** in `Silence.kt` -- add the enum value. Telemetry records it
    automatically, so the name is what you will read in `suggestions.jsonl` later.
@@ -51,6 +55,20 @@ keep that pattern, so a user who disables the PSI rules pays nothing.
 7. **The README's "When it deliberately says nothing" section** -- the list is
    user-facing, and note that its closing line says how many of the rows are
    switchable, which a new row changes.
+8. **`CacheKeyCoverageTest`** -- **the third easy miss, and the one that will
+   simply fail your build.** It reads `FimSettings.State` and asserts every
+   field is either a component of `CacheKey` or listed in `notInTheKey` WITH a
+   reason. A new toggle is neither, so the test fails by name the moment you
+   add it. Decide which it is and say so:
+   * A rule that returns **before** generation is a pre-cache gate. Nothing is
+     stored under it, so add it to `notInTheKey` with
+     `"Pre-cache gate, as silenceMidWord."` -- that is the reason the existing
+     five carry.
+   * A rule that **caches a negative** belongs in the key. See the next
+     section; `silenceEchoOfSuffix` is the one that does.
+
+   The reason is a claim about the code, not a preference. If it stops being
+   true the entry goes, not the test.
 
 ## The second easy miss: does your rule cache a negative?
 
@@ -69,12 +87,23 @@ A rule that returns before generation needs none of this. Know which kind yours 
 ## Verifying
 
 ```
-./gradlew clean test --rerun-tasks
+./gradlew test --rerun
 ```
 
-`--rerun-tasks` is not optional in this repo. Plain `./gradlew test` reports
-`BUILD SUCCESSFUL` having run nothing, and a hook will tell you so. A new rule
-whose tests "pass" in four seconds has not been tested.
+Forcing the run is not optional in this repo. `gradle.properties` sets
+`org.gradle.caching = true`, so plain `./gradlew test` reports
+`BUILD SUCCESSFUL` having run nothing -- and worse, it will restore the result
+XML **from the build cache**, so a count check downstream sees a normal-looking
+run. Measured: delete every file in `build/test-results/test/` and run plain
+`./gradlew test` -- `BUILD SUCCESSFUL in 1s`, `1 from cache`, six XML files
+back. A new rule whose tests "pass" in a few seconds has not been tested.
+
+`--rerun` re-runs only the `test` task; `--rerun-tasks` re-runs the whole build
+including compilation. Measured on this repo: 24s against 1s for the cached
+no-op, and the full `--rerun-tasks` path is over a minute. Use `--rerun` unless
+you are chasing a stale compile.
+
+**The tell is duration.** Under about six seconds, nothing ran.
 
 Then check the rule fires on real code rather than only on fixtures:
 

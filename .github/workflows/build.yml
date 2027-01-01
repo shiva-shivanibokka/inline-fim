@@ -49,8 +49,17 @@ jobs:
           path: ~/.gradle/caches/modules-2/files-2.1/com.jetbrains.intellij.idea
           key: idea-${{ hashFiles('build.gradle.kts', 'gradle.properties') }}
 
+      # `--rerun` is not belt and braces, it is the difference between a green
+      # check and a green check that ran. `gradle.properties` sets
+      # `org.gradle.caching = true` and `setup-gradle@v4` restores the Gradle
+      # build cache, so `./gradlew test` can be served FROM CACHE. Measured
+      # locally: delete every file in build/test-results/test/ and run plain
+      # `./gradlew test` -- BUILD SUCCESSFUL in 1s, "1 from cache", and the
+      # result XML comes back from the cache looking exactly like a real run.
+      # Asserting a test count downstream would not catch it for that reason.
+      # `--rerun` re-runs only this task, not the whole build: 24s against 1s.
       - name: Run the tests
-        run: ./gradlew test --console=plain
+        run: ./gradlew test --rerun --console=plain
 
       - name: Check the plugin configuration
         run: ./gradlew verifyPluginProjectConfiguration --console=plain

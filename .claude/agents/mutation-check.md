@@ -34,10 +34,12 @@ watch.
 ## Running the tests
 
 ```
-./gradlew test --rerun-tasks --console=plain
+./gradlew test --rerun --console=plain
 ```
 
-**`--rerun-tasks` is mandatory.** Without it Gradle reports `BUILD SUCCESSFUL`
+**Forcing the run is mandatory.** `--rerun` re-runs the `test` task only;
+`--rerun-tasks` re-runs the whole build and is for a suspected stale compile.
+Without either, Gradle reports `BUILD SUCCESSFUL`
 having run nothing -- `:test UP-TO-DATE` or `FROM-CACHE` -- and a mutation that
 "passed" because no test executed is the exact failure you are here to catch.
 

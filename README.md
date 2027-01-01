@@ -114,7 +114,7 @@ git clone https://github.com/shiva-shivanibokka/inline-fim
 cd inline-fim
 
 ./gradlew runIde        # sandbox IDE with the plugin loaded
-./gradlew test          # 48 tests, no Ollama needed, no network
+./gradlew test --rerun  # 49 tests, no Ollama needed, no network
 ./gradlew buildPlugin   # -> build/distributions/inline-fim-0.1.0.zip
 ```
 
@@ -558,12 +558,23 @@ argument inside `foo(⎸)` is genuinely useful, so closing brackets and separato
 are treated as harmless. Only an identifier after the caret means you're editing
 rather than writing.
 
-**The line budget came from the logs, not from taste.** Every completion in one
-session measured 410–427 characters — which is exactly the 128-token cap. The
-model was running to the limit every time. Worse, each accepted suggestion grew
-the prefix (379 → 789 → 1216 → 1328 chars) until the file was mostly the fizzbuzz
-it had just written, so it wrote more fizzbuzz. The length cap and the echo rule
-both address that directly.
+**The line budget came from the logs, not from taste.** In the earliest
+committed session **10 of 12 generations (83%) hit the line cap** — the model was
+running to the limit almost every time. And the prefix grew as suggestions were
+accepted: session 2 starts at 1,346 characters and ends at 2,992, the file
+filling with the fizzbuzz it had just written, so it wrote more fizzbuzz. The
+length cap and the echo rule both address that directly; after early-stop the
+cap-hit rate falls to 33% and 32%.
+
+> Three figures stood here that exist in no committed record: "every completion
+> measured 410–427 characters", a prefix series of 379 → 789 → 1216 → 1328, and
+> the sample record below dated 2026-09-09. Checked against all 98 rows in
+> `bench/sessions/`: `suggestion_chars` ranges 4–199 and **not one row** falls in
+> 410–427, `prefix_chars` ranges 1,346–2,999 and contains none of those four
+> values, and every capture is dated 2026-09-11. They were almost certainly real,
+> from a session before early-stop that was never committed — which is exactly
+> the thing this repository says it is against, and it was in the README while
+> saying it. The figures above are re-derivable from the committed files.
 
 Comment detection uses `PsiComment`, a genuine cross-language interface. String
 detection matches on token-type names, which is a heuristic — it covers
@@ -575,15 +586,15 @@ something unusual. Marked as such in the code.
 ## Telemetry, and what it found
 
 Every suggestion appends one JSON object to
-`inline-fim/suggestions.jsonl` in the IDE log directory. The record shape, with
-the latency and context figures taken from a real logged request and the
-accept/dismiss fields shown for illustration:
+`inline-fim/suggestions.jsonl` in the IDE log directory. This is a record copied
+verbatim from `bench/sessions/session3-after-cancelfix.jsonl`, nothing
+illustrative about it:
 
 ```json
-{"ts":"2026-09-09T19:36:01Z","event":"accepted","finish_type":"SELECTED",
- "model":"qwen2.5-coder:1.5b-base","language":"Python","prefix_chars":1216,
- "suffix_chars":50,"suggestion_chars":426,"suggestion_lines":4,
- "ttft_ms":50,"total_ms":809,"cached":false,"truncated":true}
+{"ts":"2026-09-11T15:35:12.530115600Z","event":"accepted","finish_type":"SELECTED",
+ "model":"qwen2.5-coder:1.5b-base","language":"Python","prefix_chars":2987,
+ "suffix_chars":0,"suggestion_chars":69,"suggestion_lines":3,
+ "ttft_ms":430,"total_ms":652,"cached":false,"truncated":true}
 ```
 
 Dismissals carry the platform's `FinishType`, so *dismissed by pressing Escape* is
@@ -618,6 +629,7 @@ printed none of them. The script prints them now.
 | **accept rate** | **25.0%** | **55.6%** | **64.0%** |
 | hit the line cap (as recorded) | 83.3% | 33.3% | 32.0% |
 | hit the line cap (true range) | 83.3% | 33.3–74.1% | 32.0–76.0% |
+| of the truncated, cap vs dedent | not recorded | not recorded | not recorded |
 | stalls over 1s | 2 of 12 | 6 of 25 | 3 of 23 |
 | worst TTFT | 4689ms | 4952ms | **2260ms** |
 | TTFT p50, excluding stalls | 46ms | 176ms | **62ms** |
@@ -628,8 +640,23 @@ the first row: sessions 2 and 3 each served two suggestions from cache, and a
 cache hit has no model latency to stall on. Every p50 here is a nearest-rank
 percentile -- an observed sample, never an interpolated one -- because at ten to
 twenty samples an interpolated median reports a latency that nothing took. Four
-of these six figures would move by between 0.5ms and 3ms under
-`statistics.median`.
+of these six figures would move by between 0.5ms and **4ms** under
+`statistics.median` -- 0.5, 0.5, 2.5 and 4.0, the largest on session 3's total
+p50. This said 3ms until it was re-derived by importing `accept_rate.py`'s own
+`pct` and `ttft_of` rather than reimplementing the stall filter. The first
+attempt at checking it *did* reimplement the filter, got 1.5ms, and nearly
+reported the figure as fine: a probe that re-types the thing it measures
+reproduces its own mistakes.
+
+The "cap vs dedent" row says *not recorded* rather than 0. `hitLineCap` and
+`trimmedByDedent` were added to the telemetry record to collapse the range above
+into a figure, and then nothing read them — not `accept_rate.py`, not a test,
+not anything in `bench/` — so the ambiguity stayed here while the data to settle
+it was written on every request. `accept_rate.py` prints the split now, and
+prints *not recorded* for these three files because they were captured before
+the fields existed. A 0 there would read as "the cap was never hit", which is a
+claim; absence is not. Replacing this row with a figure needs one fresh
+`./gradlew runIde` session, nothing more.
 
 **The line-cap row is not a measurement in sessions 2 and 3, and the drop in it
 is mostly an artefact.** The `truncated` field it is built from was computed as
@@ -735,10 +762,23 @@ line cap in Settings kept serving the previous setting's answers until the entry
 aged out -- which presents as the setting being ignored, not as a cache bug.
 A cache hit also reported `truncated = false` unconditionally, quietly
 understating the line-cap rate that this README draws conclusions from. Both are
-fixed, keyed now on context plus model, the line cap, the token cap and the
-echo-rule toggle. The last two were added in December, after the same bug turned
-up twice more: every setting that can change what is stored or shown has to be in
-the key, and there is now a test per setting. A sixth followed from a behaviour
+fixed, keyed now on context plus model, the line cap, the token cap, the
+echo-rule toggle and **the caret's indent**. The last two were added in
+December, after the same bug turned up twice more: every setting that can change
+what is stored or shown has to be in the key, and there is now a test per
+setting.
+
+`caretIndent` is the sixth component and it is the interesting one, because it
+is **not a setting** and an audit of the settings could not see it. The cache
+stores the *trimmed* completion, and `trimSuggestion` cuts at the first fresh
+line indented less than the caret -- so the caret's own indentation decides what
+gets stored. It is computed from the document, not read from configuration, and
+once the caret's column exceeds `prefixChars` the indentation is outside the
+context window entirely, so `ctx` cannot imply it. Two positions with identical
+windows and different indents shared an entry, and the second one got the
+first's answer, trimmed to the wrong depth. `CacheKeyCoverageTest` now asserts
+per-request inputs as well as settings, because "every setting is in the key"
+was the wrong invariant: it is every **input**. A sixth followed from a behaviour
 change rather than a read-through: a blank entry now records why it is blank, so
 that serving it from cache replays the telemetry the live path would have
 recorded.

@@ -286,4 +286,47 @@ class CacheKeyCoverageTest {
             between.contains("return InlineCompletionSuggestion.Empty"),
         )
     }
+
+    /**
+     * `truncated` conflates hitting the line cap with being cut at a dedent,
+     * which is why the README carries a "true range" row rather than a figure.
+     * `hitLineCap` and `trimmedByDedent` were added to the record to settle it
+     * -- and then nothing read them, here or in `bench/`, so the ambiguity
+     * stayed in the README while the data to resolve it was written on every
+     * request. `accept_rate.py` reads them now, and it reports them as a split
+     * of the truncated records, which is only meaningful if they are mutually
+     * exclusive.
+     *
+     * That exclusivity is one `&& !hitLineCap` in the provider. Nothing in
+     * `src/test/` executes `doFill`, so this is asserted on the source rather
+     * than on behaviour -- stated plainly, because a source assertion proves
+     * the line is written, not that it runs.
+     */
+    @Test
+    fun `the two truncation reasons stay mutually exclusive`() {
+        val text = source("src/main/kotlin/dev/inlinefim/InlineFimProvider.kt")
+
+        val cap = Regex("""val hitLineCap = (.+)""").find(text)
+        assertTrue("hitLineCap is no longer derived in the provider", cap != null)
+
+        val dedent = Regex("""val trimmedByDedent = (.+)""").find(text)
+        assertTrue("trimmedByDedent is no longer derived in the provider", dedent != null)
+
+        assertTrue(
+            "trimmedByDedent no longer excludes the line-cap case. " +
+                "accept_rate.py reports the two as a split of the truncated " +
+                "records; if both can be true at once that split double-counts " +
+                "and the README's 'true range' row can never be replaced by a " +
+                "figure. Found: ${dedent!!.groupValues[1]}",
+            dedent.groupValues[1].contains("!hitLineCap"),
+        )
+
+        // And both have to reach the record, or the split is of nothing.
+        for (field in listOf("hitLineCap", "trimmedByDedent")) {
+            assertTrue(
+                "$field is computed and never written to telemetry",
+                Regex("""$field = $field""").containsMatchIn(text),
+            )
+        }
+    }
 }

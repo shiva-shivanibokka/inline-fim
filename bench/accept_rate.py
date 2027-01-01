@@ -158,6 +158,32 @@ def main():
         print(f"truncated to cap  : {len(trunc)} / {len(shown)} "
               f"({100 * len(trunc) / len(shown):.1f}%)")
 
+        # `truncated` conflates two different things: hitting the line cap, and
+        # being cut at a dedent. The README carries a "true range" row for that
+        # reason. `hitLineCap` and `trimmedByDedent` were added to the record to
+        # settle it -- and then nothing read them, here or anywhere, so the
+        # ambiguity stayed in the README while the data to resolve it was being
+        # written every request. A field measured and never consumed is the same
+        # defect as a figure with no provenance, from the other end.
+        #
+        # Printed only when the records carry it. Sessions captured before the
+        # fields existed get "not recorded", never 0 -- a zero here would read
+        # as "the cap was never hit", which is a claim, and absence is not.
+        with_split = [r for r in trunc if "hitLineCap" in r]
+        if not trunc:
+            pass
+        elif not with_split:
+            print("  of those, cap vs dedent: not recorded "
+                  "(these captures predate hitLineCap/trimmedByDedent)")
+        else:
+            cap = sum(1 for r in with_split if r.get("hitLineCap"))
+            dedent = sum(1 for r in with_split if r.get("trimmedByDedent"))
+            print(f"  of those, hit the line cap : {cap} / {len(with_split)}")
+            print(f"  of those, cut at a dedent  : {dedent} / {len(with_split)}")
+            if len(with_split) < len(trunc):
+                print(f"    ({len(trunc) - len(with_split)} truncated records "
+                      f"carry neither field and are not counted above)")
+
     if shown:
         lines = [r.get("suggestion_lines", 0) for r in shown]
         print(f"suggestion lines  : p50={pct(lines, 50):.0f}  p95={pct(lines, 95):.0f}")

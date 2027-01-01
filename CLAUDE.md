@@ -23,7 +23,7 @@ part-way, and fails if the server got to finish. Know what it covers:
 - **`FimEngine.stream` only.** Nothing in `src/test/` EXECUTES
   `InlineFimProvider`. Its `catch` chain and its `takeWhile` are not exercised by
   any test, so letting `catch (e: Exception)` swallow a `CancellationException`
-  in the provider leaves all 48 tests green while Rule 1 is broken. That half is
+  in the provider leaves all 49 tests green while Rule 1 is broken. That half is
   a review-time check, like Rule 2. `CacheKeyCoverageTest` now READS the
   provider's source -- the gate's position, and whether its cache calls are
   named -- which is a different thing from running it and does not soften this.
@@ -57,7 +57,7 @@ new place source text can now come to rest in.
 | Path | What is in it |
 | --- | --- |
 | `src/main/kotlin/dev/inlinefim/` | Six files. `FimEngine` (prompt, HTTP, cache), `InlineFimProvider` (platform entry point), `Silence` (when to say nothing), `FimSettings` (state and UI), `Telemetry`, `FimWarmup` |
-| `src/test/kotlin/dev/inlinefim/` | 48 tests, all offline. Five run against a stub `HttpServer` on an ephemeral port (`CancellationTest`, `OllamaErrorTest`); the other 43 are pure unit tests. `CacheKeyCoverageTest` (6) reads the source rather than exercising the plugin -- see below |
+| `src/test/kotlin/dev/inlinefim/` | 49 tests, all offline. Five run against a stub `HttpServer` on an ephemeral port (`CancellationTest`, `OllamaErrorTest`); the other 44 are pure unit tests. `CacheKeyCoverageTest` (7) reads the source rather than exercising the plugin -- see below |
 | `bench/` | Five Python scripts, measurement only -- not shipped, not on the plugin's classpath. Plus `bench/sessions/`: three committed `.jsonl` telemetry captures from 11 Sep 2026, which `accept_rate.py` reads. **Those files are where the README's real-use numbers come from** -- re-deriving one means reading them, not re-running Ollama. They are also the standing evidence for Rule 2: shapes and timings, no source text |
 | `.github/workflows/build.yml` | Tests, configuration check, packaging |
 | `.claude/` | `skills/measure-it` (which benchmark answers which question, and how to read it), `skills/add-a-silence-rule` (the seven places a rule touches), `agents/mutation-check` and `agents/doc-drift` (below), `tools/compaction-cost.py` (what compaction costs, measured from this machine's session history -- NOT a plugin benchmark), `settings.json` wiring the hooks up, and the two hooks themselves |
@@ -145,12 +145,26 @@ Ollama installed and running, with the model pulled.
 `gradle.properties` turns on both the configuration cache and the build cache, so
 an unchanged tree gives `> Task :test UP-TO-DATE` and `BUILD SUCCESSFUL in 6s`
 having executed zero tests. `clean` is not enough either -- it then reports
-`:test FROM-CACHE` in 4 seconds, still without running them. Only
-`--rerun-tasks` forces a real run, and a real run takes tens of seconds -- 25s
-and 81s both observed, depending on what compilation it can reuse. The tell is
-the duration, not the word SUCCESSFUL: 1 to 6 seconds means nothing ran. After
-editing code or a test, verify with `--rerun-tasks`, or the green you are reading
-means nothing.
+`:test FROM-CACHE` in 4 seconds, still without running them.
+
+**And the cached run restores the result files.** Delete every file in
+`build/test-results/test/` and run plain `./gradlew test`: `BUILD SUCCESSFUL in
+1s`, `1 from cache`, six XML files back, indistinguishable from a real run. So
+a downstream check that parses the XML and counts tests does not catch this.
+Nothing distinguishes the two except how long it took.
+
+`--rerun` forces a real run of the `test` task, and a real run takes tens of
+seconds -- 24s, 25s and 81s all observed, depending on what compilation it can
+reuse. `--rerun-tasks` re-runs the whole build including compilation and is for
+a suspected stale compile; `--rerun` is enough after an ordinary edit. The tell
+is the duration, not the word SUCCESSFUL: 1 to 6 seconds means nothing ran.
+After editing code or a test, verify with `--rerun`, or the green you are
+reading means nothing.
+
+CI had the same hole, and it was worse there because nobody watches the clock on
+a green check: `setup-gradle@v4` restores the Gradle build cache, so
+`.github/workflows/build.yml` could report a passing test job that executed no
+test. The test step now passes `--rerun`.
 
 A `PostToolUse` hook (`.claude/hooks/no-phantom-test-runs.py`) catches this. It
 does not forbid the cached run -- it fires when a command that asked for tests
